@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "821229540158",
+    "project_id": "tipari-e0742",
+    "storage_bucket": "tipari-e0742.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:821229540158:android:be4c089c3586ea25c9926f",
+        "android_client_info": {
+          "package_name": "com.example.ti_pari"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC0q6JomaADg2rUE0qdy4gZ0Yb2zYRoSXs"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
