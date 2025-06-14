@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:ti_pari/screens/pari/add_user_screen.dart';
+import 'package:ti_pari/screens/pari/build_pari_screen.dart';
 import 'firebase_options.dart';
 import 'screens/register_screen.dart';
 import 'screens/login_screen.dart';
@@ -53,6 +55,8 @@ class MyApp extends StatelessWidget {
         '/login': (context) => const LoginScreen(),
         '/register': (context) => const RegisterScreen(),
         '/home': (context) => const HomeScreen(),
+        '/build_pari': (context) => BuildPariScreen(),
+        '/add_user': (context) => const AddParticipantsScreen(),
       },
     );
   }

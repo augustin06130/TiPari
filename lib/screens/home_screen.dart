@@ -89,9 +89,7 @@ class HomeScreen extends StatelessWidget {
                     Expanded(
                       child: ElevatedButton(
                         onPressed: () {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('Créer un pari à implémenter')),
-                          );
+                          Navigator.pushNamed(context, '/build_pari');
                         },
                         style: _actionButtonStyle(),
                         child: const Text('Créer un pari'),
