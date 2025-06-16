@@ -130,7 +130,7 @@ class AuthService {
         print('Document utilisateur créé lors de la connexion'); // Debug
       } else {
         // S'assurer que historyBets existe pour les anciens utilisateurs
-        final data = userDoc.data() as Map<String, dynamic>?;
+        final data = userDoc.data();
         if (data != null && !data.containsKey('historyBets')) {
           await _firestore.collection('users').doc(user.uid).update({
             'historyBets': [],

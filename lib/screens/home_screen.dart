@@ -1,9 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:pie_chart/pie_chart.dart';
 import '../services/auth_service.dart';
-import '../services/bet_service.dart';
 import '../background/background_widget.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -15,7 +13,6 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   final AuthService _authService = AuthService();
-  final BetService _betService = BetService();
   
   // Variables pour les statistiques
   int totalBets = 0;

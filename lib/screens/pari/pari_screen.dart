@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../services/bet_service.dart';
-import '../../services/auth_service.dart';
 
 class BetSubjectScreen extends StatefulWidget {
   const BetSubjectScreen({Key? key}) : super(key: key);
@@ -12,7 +11,6 @@ class BetSubjectScreen extends StatefulWidget {
 
 class _BetSubjectScreenState extends State<BetSubjectScreen> {
   final BetService _betService = BetService();
-  final AuthService _authService = AuthService();
   final TextEditingController _miseController = TextEditingController();
   
   bool isLoading = false;
@@ -217,7 +215,7 @@ class _BetSubjectScreenState extends State<BetSubjectScreen> {
           return;
         }
       }
-      
+
       _showSnackBar('Mises sauvegardées avec succès !');
 
       // Navigation vers l'écran suivant
