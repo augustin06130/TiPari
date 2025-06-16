@@ -334,7 +334,7 @@ class BetService {
         'createdAt': DateTime.now().toIso8601String(),
       });
 
-      // Mettre à jour le pari
+      // Mettre à jour le pari (directement, sans vérification de créateur pour les mises)
       await _firestore.collection('bets').doc(betId).update({
         'mise': mises,
         'updatedAt': FieldValue.serverTimestamp(),
@@ -530,6 +530,177 @@ class BetService {
     } catch (e) {
       print('Erreur lors du comptage des participants: $e');
       return 0;
+    }
+  }
+
+  // ========== MÉTHODES POUR GESTION DES CHOIX UTILISATEUR ==========
+
+  // Mettre à jour les choix de mises d'un utilisateur spécifique
+  Future<void> updateUserMiseChoices(String betId, List<String> userChoices) async {
+    try {
+      if (currentUser == null) {
+        throw Exception('Utilisateur non connecté');
+      }
+
+      final currentUserId = currentUser!.uid;
+      print('Mise à jour des choix pour utilisateur: $currentUserId'); // Debug
+
+      // Vérifier que le pari existe et que l'utilisateur y participe
+      final betDoc = await _firestore.collection('bets').doc(betId).get();
+      if (!betDoc.exists) {
+        throw Exception('Pari non trouvé');
+      }
+
+      final betData = betDoc.data() as Map<String, dynamic>;
+      
+      // Vérifier que l'utilisateur est soit créateur soit participant
+      final participants = List<String>.from(betData['participants'] ?? []);
+      final isCreator = betData['creatorUid'] == currentUserId;
+      final isParticipant = participants.contains(currentUserId);
+      
+      if (!isCreator && !isParticipant) {
+        throw Exception('Vous devez participer au pari pour faire des choix');
+      }
+
+      // Récupérer les choix utilisateur actuels
+      Map<String, dynamic> userMiseChoices = {};
+      if (betData['userMiseChoices'] != null) {
+        userMiseChoices = Map<String, dynamic>.from(betData['userMiseChoices']);
+      }
+
+      // Mettre à jour les choix de l'utilisateur actuel
+      userMiseChoices[currentUserId] = userChoices;
+
+      // Mettre à jour Firebase (sans restriction de créateur)
+      await _firestore.collection('bets').doc(betId).update({
+        'userMiseChoices': userMiseChoices,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+
+      print('Choix utilisateur mis à jour avec succès'); // Debug
+    } catch (e) {
+      print('Erreur updateUserMiseChoices: $e'); // Debug
+      throw Exception('Erreur lors de la mise à jour des choix: $e');
+    }
+  }
+
+  // Ajouter une mise aux choix d'un utilisateur
+  Future<void> addMiseToUserChoices(String betId, String mise) async {
+    try {
+      if (currentUser == null) {
+        throw Exception('Utilisateur non connecté');
+      }
+
+      final currentUserId = currentUser!.uid;
+      print('Ajout de mise aux choix: $mise pour $currentUserId'); // Debug
+
+      // Récupérer les choix actuels de l'utilisateur
+      final userChoices = await getUserMiseChoices(betId);
+      
+      // Ajouter la nouvelle mise si elle n'existe pas déjà
+      if (!userChoices.contains(mise)) {
+        userChoices.add(mise);
+        await updateUserMiseChoices(betId, userChoices);
+      }
+
+      print('Mise ajoutée aux choix avec succès'); // Debug
+    } catch (e) {
+      print('Erreur addMiseToUserChoices: $e'); // Debug
+      throw Exception('Erreur lors de l\'ajout aux choix: $e');
+    }
+  }
+
+  // Supprimer une mise des choix d'un utilisateur
+  Future<void> removeMiseFromUserChoices(String betId, String mise) async {
+    try {
+      if (currentUser == null) {
+        throw Exception('Utilisateur non connecté');
+      }
+
+      final currentUserId = currentUser!.uid;
+      print('Suppression de mise des choix: $mise pour $currentUserId'); // Debug
+
+      // Récupérer les choix actuels de l'utilisateur
+      final userChoices = await getUserMiseChoices(betId);
+      
+      // Supprimer la mise
+      userChoices.remove(mise);
+      await updateUserMiseChoices(betId, userChoices);
+
+      print('Mise supprimée des choix avec succès'); // Debug
+    } catch (e) {
+      print('Erreur removeMiseFromUserChoices: $e'); // Debug
+      throw Exception('Erreur lors de la suppression des choix: $e');
+    }
+  }
+
+  // Obtenir les choix de mises de l'utilisateur actuel
+  Future<List<String>> getUserMiseChoices(String betId) async {
+    try {
+      if (currentUser == null) {
+        return [];
+      }
+
+      final currentUserId = currentUser!.uid;
+      final betDoc = await _firestore.collection('bets').doc(betId).get();
+      
+      if (!betDoc.exists) {
+        return [];
+      }
+
+      final data = betDoc.data() as Map<String, dynamic>;
+      
+      if (data['userMiseChoices'] != null) {
+        final userChoices = Map<String, dynamic>.from(data['userMiseChoices']);
+        if (userChoices[currentUserId] != null) {
+          return List<String>.from(userChoices[currentUserId]);
+        }
+      }
+      
+      return [];
+    } catch (e) {
+      print('Erreur getUserMiseChoices: $e'); // Debug
+      return [];
+    }
+  }
+
+  // Obtenir tous les choix de mises de tous les utilisateurs
+  Future<Map<String, List<String>>> getAllUserMiseChoices(String betId) async {
+    try {
+      final betDoc = await _firestore.collection('bets').doc(betId).get();
+      
+      if (!betDoc.exists) {
+        return {};
+      }
+
+      final data = betDoc.data() as Map<String, dynamic>;
+      
+      if (data['userMiseChoices'] != null) {
+        final userChoices = Map<String, dynamic>.from(data['userMiseChoices']);
+        return userChoices.map((key, value) => 
+          MapEntry(key, List<String>.from(value)));
+      }
+      
+      return {};
+    } catch (e) {
+      print('Erreur getAllUserMiseChoices: $e'); // Debug
+      return {};
+    }
+  }
+
+  // Vérifier si un utilisateur a fait ses choix de mises
+  Future<bool> hasUserMadeChoices(String betId, [String? userId]) async {
+    try {
+      final targetUserId = userId ?? currentUser?.uid;
+      if (targetUserId == null) {
+        return false;
+      }
+
+      final userChoices = await getUserMiseChoices(betId);
+      return userChoices.isNotEmpty;
+    } catch (e) {
+      print('Erreur hasUserMadeChoices: $e'); // Debug
+      return false;
     }
   }
 }
