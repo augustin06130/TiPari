@@ -67,7 +67,10 @@ class AuthService {
           'totalBets': 0,
           'wonBets': 0,
           'lostBets': 0,
-          'favoriteCategory': null,
+          'favoriteBets': [], // Liste des paris favoris
+          'profilePictureUrl': null, // URL de la photo de profil
+          'bio': '', // Biographie de l'utilisateur
+          'historyBets': [], // Historique des paris
         });
         print('Document utilisateur créé dans Firestore'); // Debug
       } else {
@@ -122,8 +125,18 @@ class AuthService {
           'wonBets': 0,
           'lostBets': 0,
           'favoriteCategory': null,
+          'historyBets': [], // Ajouter historyBets pour les anciens utilisateurs
         });
         print('Document utilisateur créé lors de la connexion'); // Debug
+      } else {
+        // S'assurer que historyBets existe pour les anciens utilisateurs
+        final data = userDoc.data() as Map<String, dynamic>?;
+        if (data != null && !data.containsKey('historyBets')) {
+          await _firestore.collection('users').doc(user.uid).update({
+            'historyBets': [],
+          });
+          print('Champ historyBets ajouté pour utilisateur existant'); // Debug
+        }
       }
     } catch (e) {
       print('Erreur lors de la vérification du document utilisateur: $e'); // Debug
@@ -214,6 +227,148 @@ class AuthService {
       });
     } catch (e) {
       throw Exception('Erreur lors de la mise à jour des statistiques: $e');
+    }
+  }
+
+  // ========== NOUVELLES MÉTHODES POUR HISTORIQUE DES PARIS ==========
+
+  // Ajouter un pari à l'historique de l'utilisateur
+  Future<void> addBetToHistory(String uid, String betId, Map<String, dynamic> betInfo) async {
+    try {
+      final userRef = _firestore.collection('users').doc(uid);
+      
+      await _firestore.runTransaction((transaction) async {
+        final userDoc = await transaction.get(userRef);
+        
+        if (userDoc.exists) {
+          final data = userDoc.data() as Map<String, dynamic>;
+          List<Map<String, dynamic>> historyBets = [];
+          
+          // Récupérer l'historique existant
+          if (data['historyBets'] != null) {
+            historyBets = List<Map<String, dynamic>>.from(data['historyBets']);
+          }
+          
+          // Vérifier si le pari n'est pas déjà dans l'historique
+          bool betExists = historyBets.any((bet) => bet['betId'] == betId);
+          
+          if (!betExists) {
+            // Ajouter le nouveau pari avec les informations pertinentes
+            Map<String, dynamic> historyEntry = {
+              'betId': betId,
+              'addedAt': DateTime.now().toIso8601String(),
+              'participatedAt': DateTime.now().toIso8601String(),
+              'role': 'participant', // ou 'creator' selon le contexte
+              ...betInfo, // Inclure les infos du pari (nom, thème, etc.)
+            };
+            
+            historyBets.add(historyEntry);
+            
+            // Limiter l'historique à 100 entrées pour éviter des documents trop volumineux
+            if (historyBets.length > 100) {
+              historyBets = historyBets.sublist(historyBets.length - 100);
+            }
+            
+            transaction.update(userRef, {
+              'historyBets': historyBets,
+              'updatedAt': FieldValue.serverTimestamp(),
+            });
+            
+            print('Pari ajouté à l\'historique utilisateur'); // Debug
+          } else {
+            print('Pari déjà présent dans l\'historique'); // Debug
+          }
+        }
+      });
+    } catch (e) {
+      print('Erreur lors de l\'ajout à l\'historique: $e'); // Debug
+      throw Exception('Erreur lors de l\'ajout du pari à l\'historique: $e');
+    }
+  }
+
+  // Obtenir l'historique des paris d'un utilisateur
+  Future<List<Map<String, dynamic>>> getUserBetHistory(String uid) async {
+    try {
+      final userDoc = await _firestore.collection('users').doc(uid).get();
+      
+      if (userDoc.exists) {
+        final data = userDoc.data() as Map<String, dynamic>;
+        if (data['historyBets'] != null) {
+          return List<Map<String, dynamic>>.from(data['historyBets']);
+        }
+      }
+      
+      return [];
+    } catch (e) {
+      throw Exception('Erreur lors de la récupération de l\'historique: $e');
+    }
+  }
+
+  // Mettre à jour le statut d'un pari dans l'historique
+  Future<void> updateBetStatusInHistory(String uid, String betId, String newStatus) async {
+    try {
+      final userRef = _firestore.collection('users').doc(uid);
+      
+      await _firestore.runTransaction((transaction) async {
+        final userDoc = await transaction.get(userRef);
+        
+        if (userDoc.exists) {
+          final data = userDoc.data() as Map<String, dynamic>;
+          
+          if (data['historyBets'] != null) {
+            List<Map<String, dynamic>> historyBets = List<Map<String, dynamic>>.from(data['historyBets']);
+            
+            // Trouver et mettre à jour le pari spécifique
+            for (int i = 0; i < historyBets.length; i++) {
+              if (historyBets[i]['betId'] == betId) {
+                historyBets[i]['status'] = newStatus;
+                historyBets[i]['statusUpdatedAt'] = DateTime.now().toIso8601String();
+                break;
+              }
+            }
+            
+            transaction.update(userRef, {
+              'historyBets': historyBets,
+              'updatedAt': FieldValue.serverTimestamp(),
+            });
+            
+            print('Statut du pari mis à jour dans l\'historique'); // Debug
+          }
+        }
+      });
+    } catch (e) {
+      throw Exception('Erreur lors de la mise à jour du statut: $e');
+    }
+  }
+
+  // Supprimer un pari de l'historique (si nécessaire)
+  Future<void> removeBetFromHistory(String uid, String betId) async {
+    try {
+      final userRef = _firestore.collection('users').doc(uid);
+      
+      await _firestore.runTransaction((transaction) async {
+        final userDoc = await transaction.get(userRef);
+        
+        if (userDoc.exists) {
+          final data = userDoc.data() as Map<String, dynamic>;
+          
+          if (data['historyBets'] != null) {
+            List<Map<String, dynamic>> historyBets = List<Map<String, dynamic>>.from(data['historyBets']);
+            
+            // Supprimer le pari spécifique
+            historyBets.removeWhere((bet) => bet['betId'] == betId);
+            
+            transaction.update(userRef, {
+              'historyBets': historyBets,
+              'updatedAt': FieldValue.serverTimestamp(),
+            });
+            
+            print('Pari supprimé de l\'historique'); // Debug
+          }
+        }
+      });
+    } catch (e) {
+      throw Exception('Erreur lors de la suppression de l\'historique: $e');
     }
   }
 }

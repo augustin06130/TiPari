@@ -10,8 +10,8 @@ class _BuildPariScreenState extends State<BuildPariScreen> {
   final _formKey = GlobalKey<FormState>();
   final _nomController = TextEditingController();
   final _descriptionController = TextEditingController();
-  final _deviseController = TextEditingController();
   String _selectedTheme = '';
+  String _selectedDevise = '';
   bool _isLoading = false;
 
   final BetService _betService = BetService();
@@ -25,11 +25,22 @@ class _BuildPariScreenState extends State<BuildPariScreen> {
     'Autre'
   ]; //TODO faire une collection de thèmes pour pouvoir les utiliser dans l'onglet categories
 
+  final List<Map<String, String>> _devises = [
+    {'code': 'EUR', 'name': 'Euro (€)', 'symbol': '€'},
+    {'code': 'USD', 'name': 'Dollar américain (\$)', 'symbol': '\$'},
+    {'code': 'GBP', 'name': 'Livre sterling (£)', 'symbol': '£'},
+    {'code': 'CHF', 'name': 'Franc suisse (CHF)', 'symbol': 'CHF'},
+    {'code': 'JPY', 'name': 'Yen japonais (¥)', 'symbol': '¥'},
+    {'code': 'CAD', 'name': 'Dollar canadien (CAD)', 'symbol': 'CAD'},
+    {'code': 'AUD', 'name': 'Dollar australien (AUD)', 'symbol': 'AUD'},
+    {'code': 'CNY', 'name': 'Yuan chinois (¥)', 'symbol': '¥'},
+    {'code': 'OTHER', 'name': 'Autre devise', 'symbol': ''},
+  ];
+
   @override
   void dispose() {
     _nomController.dispose();
     _descriptionController.dispose();
-    _deviseController.dispose();
     super.dispose();
   }
 
@@ -110,21 +121,7 @@ class _BuildPariScreenState extends State<BuildPariScreen> {
                   SizedBox(height: 20),
                   
                   // Devise
-                  _buildInputField(
-                    controller: _deviseController,
-                    label: 'Devise',
-                    hint: 'Montant du pari (€)',
-                    keyboardType: TextInputType.number,
-                    validator: (value) {
-                      if (value == null || value.isEmpty) {
-                        return 'Veuillez saisir un montant';
-                      }
-                      if (double.tryParse(value) == null) {
-                        return 'Veuillez saisir un montant valide';
-                      }
-                      return null;
-                    },
-                  ),
+                  _buildDeviseSelector(),
                   
                   Spacer(),
                   
@@ -133,16 +130,25 @@ class _BuildPariScreenState extends State<BuildPariScreen> {
                     height: 56,
                     child: ElevatedButton(
                       onPressed: _isLoading ? null : () {
-                        if (_formKey.currentState!.validate() && _selectedTheme.isNotEmpty) {
+                        if (_formKey.currentState!.validate() && _selectedTheme.isNotEmpty && _selectedDevise.isNotEmpty) {
                           // Logique de création du pari
                           _createPari();
-                        } else if (_selectedTheme.isEmpty) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text('Veuillez sélectionner un thème'),
-                              backgroundColor: Colors.red,
-                            ),
-                          );
+                        } else {
+                          String message = '';
+                          if (_selectedTheme.isEmpty) {
+                            message = 'Veuillez sélectionner un thème';
+                          } else if (_selectedDevise.isEmpty) {
+                            message = 'Veuillez sélectionner une devise';
+                          }
+                          
+                          if (message.isNotEmpty) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(message),
+                                backgroundColor: Colors.red,
+                              ),
+                            );
+                          }
                         }
                       },
                       style: ElevatedButton.styleFrom(
@@ -283,59 +289,153 @@ class _BuildPariScreenState extends State<BuildPariScreen> {
     );
   }
 
-void _createPari() async {
-  setState(() {
-    _isLoading = true;
-  });
-
-  try {
-    // Validation des données
-    double devise = double.parse(_deviseController.text);
-
-    // Création du pari via le service
-    String betId = await _betService.createBet(
-      nom: _nomController.text.trim(),
-      description: _descriptionController.text.trim(),
-      theme: _selectedTheme,
-      devise: devise,
-    );
-
-    if (context.mounted) {
-      Navigator.pushNamed(
-        context,
-        '/add_user', // Redirige vers l'écran d'ajout de participants
-        arguments: {
-          'betId': betId, // Assurez-vous de passer l'ID du pari créé
-        },
-      );
-    }
-  } catch (e) {
-    // Gestion des erreurs
-    String errorMessage = 'Erreur lors de la création du pari';
-
-    if (e.toString().contains('Utilisateur non connecté')) {
-      errorMessage = 'Vous devez être connecté pour créer un pari';
-    } else if (e.toString().contains('Firebase')) {
-      errorMessage = 'Erreur de connexion. Vérifiez votre internet.';
-    }
-
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(errorMessage),
-          backgroundColor: Colors.red,
-          duration: const Duration(seconds: 4),
+  Widget _buildDeviseSelector() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Devise',
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: 16,
+            fontWeight: FontWeight.w500,
+          ),
         ),
-      );
-    }
+        SizedBox(height: 8),
+        Container(
+          padding: EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          decoration: BoxDecoration(
+            color: Color(0xFF4A5568),
+            borderRadius: BorderRadius.circular(12),
+            border: _selectedDevise.isEmpty 
+                ? Border.all(color: Colors.red.withOpacity(0.5), width: 1)
+                : Border.all(color: Color(0xFF48BB78), width: 2),
+          ),
+          child: DropdownButtonHideUnderline(
+            child: DropdownButton<String>(
+              isExpanded: true,
+              value: _selectedDevise.isEmpty ? null : _selectedDevise,
+              hint: Text(
+                'Sélectionnez une devise',
+                style: TextStyle(color: Colors.grey[400]),
+              ),
+              dropdownColor: Color(0xFF4A5568),
+              icon: Icon(Icons.arrow_drop_down, color: Colors.white),
+              style: TextStyle(color: Colors.white),
+              items: _devises.map((Map<String, String> devise) {
+                return DropdownMenuItem<String>(
+                  value: devise['code'],
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 40,
+                        child: Text(
+                          devise['symbol']!,
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 16,
+                          ),
+                        ),
+                      ),
+                      SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          devise['name']!,
+                          style: TextStyle(fontSize: 14),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }).toList(),
+              onChanged: (String? newValue) {
+                setState(() {
+                  _selectedDevise = newValue ?? '';
+                });
+              },
+            ),
+          ),
+        ),
+        if (_selectedDevise.isEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 8, left: 16),
+            child: Text(
+              'Veuillez sélectionner une devise',
+              style: TextStyle(
+                color: Colors.red,
+                fontSize: 12,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
 
-    print('Erreur lors de la création du pari: $e');
-  } finally {
-    if (mounted) {
-      setState(() {
-        _isLoading = false;
+  void _createPari() async {
+    setState(() {
+      _isLoading = true;
+    });
+
+    try {
+      // Récupérer les informations de la devise sélectionnée
+      Map<String, String> deviseInfo = _devises.firstWhere(
+        (devise) => devise['code'] == _selectedDevise,
+        orElse: () => {'code': 'EUR', 'name': 'Euro (€)', 'symbol': '€'},
+      );
+
+      // Création du pari via le service
+      String betId = await _betService.createBet(
+        nom: _nomController.text.trim(),
+        description: _descriptionController.text.trim(),
+        theme: _selectedTheme,
+        devise: 0.0, // On garde 0.0 pour la compatibilité, mais on stocke les infos de devise dans un autre champ
+      );
+
+      // Mise à jour avec les informations de devise
+      await _betService.updateBet(betId, {
+        'deviseInfo': {
+          'code': deviseInfo['code'],
+          'name': deviseInfo['name'],
+          'symbol': deviseInfo['symbol'],
+        },
       });
+
+      if (context.mounted) {
+        Navigator.pushNamed(
+          context,
+          '/add_user', // Navigation vers l'écran des mises
+          arguments: {
+            'betId': betId,
+          },
+        );
+      }
+    } catch (e) {
+      // Gestion des erreurs
+      String errorMessage = 'Erreur lors de la création du pari';
+
+      if (e.toString().contains('Utilisateur non connecté')) {
+        errorMessage = 'Vous devez être connecté pour créer un pari';
+      } else if (e.toString().contains('Firebase')) {
+        errorMessage = 'Erreur de connexion. Vérifiez votre internet.';
+      }
+
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(errorMessage),
+            backgroundColor: Colors.red,
+            duration: const Duration(seconds: 4),
+          ),
+        );
+      }
+
+      print('Erreur lors de la création du pari: $e');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
     }
   }
-}
 }

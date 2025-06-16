@@ -114,7 +114,7 @@ class _AddParticipantsScreenState extends State<AddParticipantsScreen> {
     // Navigation vers l'écran suivant avec le betId
     Navigator.pushNamed(
       context, 
-      '/next_screen',
+      '/pari_screen',
       arguments: {'betId': betId},
     );
   }

@@ -28,7 +28,6 @@ class BetService {
         'nom': nom,
         'description': description,
         'theme': theme.isNotEmpty ? theme : null,
-        'devise': devise,
         'creatorUid': currentUser!.uid,
         'creatorEmail': currentUser!.email ?? '',
         'creatorName': currentUser!.displayName ?? 'Utilisateur',
@@ -114,11 +113,35 @@ class BetService {
         .snapshots();
   }
 
-  // Obtenir un pari spécifique
+  // Obtenir un pari spécifique (ancienne méthode)
   Future<DocumentSnapshot?> getBet(String betId) async {
     try {
       return await _firestore.collection('bets').doc(betId).get();
     } catch (e) {
+      throw Exception('Erreur lors de la récupération du pari: $e');
+    }
+  }
+
+  // Obtenir un pari spécifique avec gestion d'erreur améliorée (NOUVELLE MÉTHODE)
+  Future<DocumentSnapshot> getBetById(String betId) async {
+    try {
+      if (betId.isEmpty) {
+        throw Exception('ID du pari invalide');
+      }
+
+      print('Recherche du pari avec ID: $betId'); // Debug
+
+      final doc = await _firestore.collection('bets').doc(betId).get();
+      
+      print('Document trouvé: ${doc.exists}'); // Debug
+      
+      if (!doc.exists) {
+        throw Exception('Pari non trouvé');
+      }
+
+      return doc;
+    } catch (e) {
+      print('Erreur getBetById: $e'); // Debug
       throw Exception('Erreur lors de la récupération du pari: $e');
     }
   }
@@ -183,6 +206,8 @@ class BetService {
         throw Exception('Utilisateur non connecté');
       }
 
+      print('Tentative de rejoindre le pari: $betId par ${currentUser!.uid}'); // Debug
+
       final betRef = _firestore.collection('bets').doc(betId);
       
       await _firestore.runTransaction((transaction) async {
@@ -193,6 +218,8 @@ class BetService {
         }
 
         final betData = betDoc.data() as Map<String, dynamic>;
+        
+        print('Données du pari trouvées: ${betData['nom']}'); // Debug
         
         // Vérifier que l'utilisateur n'est pas déjà participant
         final participants = List<String>.from(betData['participants'] ?? []);
@@ -213,10 +240,13 @@ class BetService {
           'totalParticipants': participants.length,
           'updatedAt': FieldValue.serverTimestamp(),
         });
+
+        print('Utilisateur ajouté aux participants'); // Debug
       });
 
       print('Participation au pari réussie'); // Debug
     } catch (e) {
+      print('Erreur joinBet: $e'); // Debug
       throw Exception('Erreur lors de la participation au pari: $e');
     }
   }
@@ -251,6 +281,255 @@ class BetService {
       return nameResults.docs;
     } catch (e) {
       throw Exception('Erreur lors de la recherche: $e');
+    }
+  }
+
+  // ========== MÉTHODES POUR GESTION DES MISES ==========
+
+  // Obtenir tous les paris avec des mises définies
+  Stream<QuerySnapshot> getAllBetsWithMises() {
+    return _firestore
+        .collection('bets')
+        .orderBy('createdAt', descending: true)
+        .snapshots();
+  }
+
+  // Ajouter une mise à un pari
+  Future<void> addMiseToBet(String betId, String miseText) async {
+    try {
+      if (currentUser == null) {
+        throw Exception('Utilisateur non connecté');
+      }
+
+      if (miseText.trim().isEmpty) {
+        throw Exception('La mise ne peut pas être vide');
+      }
+
+      // Récupérer le pari actuel
+      final betDoc = await _firestore.collection('bets').doc(betId).get();
+      if (!betDoc.exists) {
+        throw Exception('Pari non trouvé');
+      }
+
+      final betData = betDoc.data() as Map<String, dynamic>;
+      
+      // Récupérer les mises existantes ou créer un tableau vide
+      List<Map<String, dynamic>> mises = [];
+      if (betData['mise'] != null) {
+        mises = List<Map<String, dynamic>>.from(betData['mise']);
+      }
+
+      // Vérifier si la mise n'existe pas déjà
+      bool miseExists = mises.any((m) => 
+        m['text']?.toString().toLowerCase().trim() == miseText.trim().toLowerCase());
+      if (miseExists) {
+        throw Exception('Cette mise existe déjà');
+      }
+
+      // Ajouter la nouvelle mise
+      mises.add({
+        'text': miseText.trim(),
+        'createdBy': currentUser!.uid,
+        'createdByName': currentUser!.displayName ?? 'Utilisateur',
+        'createdAt': DateTime.now().toIso8601String(),
+      });
+
+      // Mettre à jour le pari
+      await _firestore.collection('bets').doc(betId).update({
+        'mise': mises,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+
+      print('Mise ajoutée avec succès'); // Debug
+    } catch (e) {
+      throw Exception('Erreur lors de l\'ajout de la mise: $e');
+    }
+  }
+
+  // Mettre à jour toutes les mises d'un pari
+  Future<void> updateBetMises(String betId, List<Map<String, dynamic>> mises) async {
+    try {
+      if (currentUser == null) {
+        throw Exception('Utilisateur non connecté');
+      }
+
+      // Vérifier que l'utilisateur peut modifier ce pari
+      final betDoc = await _firestore.collection('bets').doc(betId).get();
+      if (!betDoc.exists) {
+        throw Exception('Pari non trouvé');
+      }
+
+      // Préparer les mises avec les métadonnées
+      List<Map<String, dynamic>> formattedMises = mises.map((mise) {
+        return {
+          'text': mise['text']?.toString().trim() ?? '',
+          'createdBy': currentUser!.uid,
+          'createdByName': currentUser!.displayName ?? 'Utilisateur',
+          'createdAt': DateTime.now().toIso8601String(),
+        };
+      }).where((mise) => (mise['text']?.isNotEmpty ?? false)).toList();
+
+      // Mettre à jour le pari
+      await _firestore.collection('bets').doc(betId).update({
+        'mise': formattedMises,
+        'misesDefinedAt': DateTime.now().toIso8601String(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+
+      print('Mises mises à jour avec succès'); // Debug
+    } catch (e) {
+      throw Exception('Erreur lors de la mise à jour des mises: $e');
+    }
+  }
+
+  // Obtenir les mises d'un pari spécifique
+  Future<List<Map<String, dynamic>>> getBetMises(String betId) async {
+    try {
+      final betDoc = await getBetById(betId);
+      final data = betDoc.data() as Map<String, dynamic>;
+      
+      if (data['mise'] != null) {
+        return List<Map<String, dynamic>>.from(data['mise']);
+      }
+      return [];
+    } catch (e) {
+      throw Exception('Erreur lors de la récupération des mises: $e');
+    }
+  }
+
+  // Vérifier si l'utilisateur peut modifier un pari
+  Future<bool> canUserModifyBet(String betId) async {
+    try {
+      if (currentUser == null) return false;
+
+      final betDoc = await _firestore.collection('bets').doc(betId).get();
+      if (!betDoc.exists) return false;
+
+      final betData = betDoc.data() as Map<String, dynamic>;
+      return betData['creatorUid'] == currentUser!.uid;
+    } catch (e) {
+      print('Erreur lors de la vérification des permissions: $e');
+      return false;
+    }
+  }
+
+  // ========== MÉTHODES POUR RECHERCHE PAR CODE ==========
+
+  // Chercher un pari par son code de jointure
+  Future<String?> findBetIdByJoinCode(String joinCode) async {
+    try {
+      if (joinCode.trim().isEmpty) {
+        return null;
+      }
+
+      print('Recherche par code de jointure: $joinCode'); // Debug
+
+      final querySnapshot = await _firestore
+          .collection('bets')
+          .where('joinCode', isEqualTo: joinCode.trim())
+          .limit(1)
+          .get();
+
+      if (querySnapshot.docs.isNotEmpty) {
+        final betId = querySnapshot.docs.first.id;
+        print('Pari trouvé avec ID: $betId'); // Debug
+        return betId;
+      }
+
+      print('Aucun pari trouvé avec ce code'); // Debug
+      return null;
+    } catch (e) {
+      print('Erreur lors de la recherche par code: $e'); // Debug
+      throw Exception('Erreur lors de la recherche du pari: $e');
+    }
+  }
+
+  // Méthode utilitaire pour valider un code de jointure
+  bool isValidJoinCode(String code) {
+    return RegExp(r'^\d{6}$').hasMatch(code.trim());
+  }
+
+  // Méthode pour obtenir tous les paris d'un utilisateur (en tant que créateur ou participant)
+  Future<List<DocumentSnapshot>> getUserParticipatedBets(String uid) async {
+    try {
+      // Récupérer les paris créés par l'utilisateur
+      final createdBets = await _firestore
+          .collection('bets')
+          .where('creatorUid', isEqualTo: uid)
+          .get();
+
+      // Récupérer les paris où l'utilisateur est participant
+      final participatedBets = await _firestore
+          .collection('bets')
+          .where('participants', arrayContains: uid)
+          .get();
+
+      // Combiner les résultats en évitant les doublons
+      Set<String> betIds = {};
+      List<DocumentSnapshot> allBets = [];
+
+      for (var doc in createdBets.docs) {
+        if (!betIds.contains(doc.id)) {
+          betIds.add(doc.id);
+          allBets.add(doc);
+        }
+      }
+
+      for (var doc in participatedBets.docs) {
+        if (!betIds.contains(doc.id)) {
+          betIds.add(doc.id);
+          allBets.add(doc);
+        }
+      }
+
+      return allBets;
+    } catch (e) {
+      throw Exception('Erreur lors de la récupération des paris utilisateur: $e');
+    }
+  }
+
+  // Vérifier si un utilisateur participe à un pari
+  Future<bool> isUserParticipating(String betId, String uid) async {
+    try {
+      final betDoc = await _firestore.collection('bets').doc(betId).get();
+      
+      if (!betDoc.exists) {
+        return false;
+      }
+
+      final data = betDoc.data() as Map<String, dynamic>;
+      
+      // Vérifier si c'est le créateur
+      if (data['creatorUid'] == uid) {
+        return true;
+      }
+
+      // Vérifier si c'est dans la liste des participants
+      final participants = List<String>.from(data['participants'] ?? []);
+      return participants.contains(uid);
+    } catch (e) {
+      print('Erreur lors de la vérification de participation: $e');
+      return false;
+    }
+  }
+
+  // Obtenir le nombre de participants d'un pari
+  Future<int> getBetParticipantCount(String betId) async {
+    try {
+      final betDoc = await _firestore.collection('bets').doc(betId).get();
+      
+      if (!betDoc.exists) {
+        return 0;
+      }
+
+      final data = betDoc.data() as Map<String, dynamic>;
+      final participants = List<String>.from(data['participants'] ?? []);
+      
+      // +1 pour le créateur
+      return participants.length + 1;
+    } catch (e) {
+      print('Erreur lors du comptage des participants: $e');
+      return 0;
     }
   }
 }
