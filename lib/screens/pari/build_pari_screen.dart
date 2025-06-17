@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import '../../services/bet_service.dart'; // Ajoutez cette import dans votre projet
+import '../../services/bet_service.dart';
 
 class BuildPariScreen extends StatefulWidget {
   @override
@@ -23,7 +23,7 @@ class _BuildPariScreenState extends State<BuildPariScreen> {
     'Technologie',
     'Économie',
     'Autre'
-  ]; //TODO faire une collection de thèmes pour pouvoir les utiliser dans l'onglet categories
+  ];
 
   final List<Map<String, String>> _devises = [
     {'code': 'EUR', 'name': 'Euro (€)', 'symbol': '€'},
@@ -47,7 +47,9 @@ class _BuildPariScreenState extends State<BuildPariScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Color(0xFF2D3748), // Couleur de fond sombre comme votre app
+      backgroundColor: Color(0xFF2D3748),
+      // Importante: Cette propriété évite le redimensionnement quand le clavier s'ouvre
+      resizeToAvoidBottomInset: true,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
@@ -77,107 +79,124 @@ class _BuildPariScreenState extends State<BuildPariScreen> {
           ),
         ),
         child: SafeArea(
-          child: Padding(
-            padding: EdgeInsets.all(24.0),
-            child: Form(
-              key: _formKey,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  // Nom/Intitulé
-                  _buildInputField(
-                    controller: _nomController,
-                    label: 'Nom/Intitulé',
-                    hint: 'Donnez un titre à votre pari',
-                    validator: (value) {
-                      if (value == null || value.isEmpty) {
-                        return 'Veuillez saisir un nom pour le pari';
-                      }
-                      return null;
-                    },
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              return SingleChildScrollView(
+                // Permet le scroll quand le clavier est ouvert
+                padding: EdgeInsets.all(24.0),
+                child: ConstrainedBox(
+                  // Assure une hauteur minimale
+                  constraints: BoxConstraints(
+                    minHeight: constraints.maxHeight - 48, // 48 = padding total
                   ),
-                  
-                  SizedBox(height: 20),
-                  
-                  // Description
-                  _buildInputField(
-                    controller: _descriptionController,
-                    label: 'Description',
-                    hint: 'Décrivez les détails de votre pari',
-                    maxLines: 3,
-                    validator: (value) {
-                      if (value == null || value.isEmpty) {
-                        return 'Veuillez ajouter une description';
-                      }
-                      return null;
-                    },
-                  ),
-                  
-                  SizedBox(height: 20),
-                  
-                  // Thème
-                  _buildThemeSelector(),
-                  
-                  SizedBox(height: 20),
-                  
-                  // Devise
-                  _buildDeviseSelector(),
-                  
-                  Spacer(),
-                  
-                  // Bouton Suivant
-                  Container(
-                    height: 56,
-                    child: ElevatedButton(
-                      onPressed: _isLoading ? null : () {
-                        if (_formKey.currentState!.validate() && _selectedTheme.isNotEmpty && _selectedDevise.isNotEmpty) {
-                          // Logique de création du pari
-                          _createPari();
-                        } else {
-                          String message = '';
-                          if (_selectedTheme.isEmpty) {
-                            message = 'Veuillez sélectionner un thème';
-                          } else if (_selectedDevise.isEmpty) {
-                            message = 'Veuillez sélectionner une devise';
-                          }
+                  child: IntrinsicHeight(
+                    child: Form(
+                      key: _formKey,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          // Nom/Intitulé
+                          _buildInputField(
+                            controller: _nomController,
+                            label: 'Nom/Intitulé',
+                            hint: 'Donnez un titre à votre pari',
+                            validator: (value) {
+                              if (value == null || value.isEmpty) {
+                                return 'Veuillez saisir un nom pour le pari';
+                              }
+                              return null;
+                            },
+                          ),
                           
-                          if (message.isNotEmpty) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(message),
-                                backgroundColor: Colors.red,
+                          SizedBox(height: 20),
+                          
+                          // Description
+                          _buildInputField(
+                            controller: _descriptionController,
+                            label: 'Description',
+                            hint: 'Décrivez les détails de votre pari',
+                            maxLines: 3,
+                            validator: (value) {
+                              if (value == null || value.isEmpty) {
+                                return 'Veuillez ajouter une description';
+                              }
+                              return null;
+                            },
+                          ),
+                          
+                          SizedBox(height: 20),
+                          
+                          // Thème
+                          _buildThemeSelector(),
+                          
+                          SizedBox(height: 20),
+                          
+                          // Devise
+                          _buildDeviseSelector(),
+                          
+                          // Espace flexible qui s'adapte
+                          Expanded(
+                            child: SizedBox(height: 40), // Espace minimum
+                          ),
+                          
+                          // Bouton Suivant
+                          Container(
+                            height: 56,
+                            child: ElevatedButton(
+                              onPressed: _isLoading ? null : () {
+                                if (_formKey.currentState!.validate() && 
+                                    _selectedTheme.isNotEmpty && 
+                                    _selectedDevise.isNotEmpty) {
+                                  _createPari();
+                                } else {
+                                  String message = '';
+                                  if (_selectedTheme.isEmpty) {
+                                    message = 'Veuillez sélectionner un thème';
+                                  } else if (_selectedDevise.isEmpty) {
+                                    message = 'Veuillez sélectionner une devise';
+                                  }
+                                  
+                                  if (message.isNotEmpty) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(message),
+                                        backgroundColor: Colors.red,
+                                      ),
+                                    );
+                                  }
+                                }
+                              },
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: _isLoading ? Colors.grey : Color(0xFF48BB78),
+                                foregroundColor: Colors.white,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                elevation: 0,
                               ),
-                            );
-                          }
-                        }
-                      },
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: _isLoading ? Colors.grey : Color(0xFF48BB78), // Vert comme votre bouton de connexion
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        elevation: 0,
-                      ),
-                      child: _isLoading 
-                          ? CircularProgressIndicator(
-                              valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-                              strokeWidth: 2,
-                            )
-                          : Text(
-                              'Suivant',
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w600,
-                              ),
+                              child: _isLoading 
+                                  ? CircularProgressIndicator(
+                                      valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                                      strokeWidth: 2,
+                                    )
+                                  : Text(
+                                      'Suivant',
+                                      style: TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
                             ),
+                          ),
+                          
+                          SizedBox(height: 20),
+                        ],
+                      ),
                     ),
                   ),
-                  
-                  SizedBox(height: 20),
-                ],
-              ),
-            ),
+                ),
+              );
+            },
           ),
         ),
       ),
@@ -372,6 +391,9 @@ class _BuildPariScreenState extends State<BuildPariScreen> {
   }
 
   void _createPari() async {
+    // Fermer le clavier avant de procéder
+    FocusScope.of(context).unfocus();
+    
     setState(() {
       _isLoading = true;
     });
@@ -388,7 +410,7 @@ class _BuildPariScreenState extends State<BuildPariScreen> {
         nom: _nomController.text.trim(),
         description: _descriptionController.text.trim(),
         theme: _selectedTheme,
-        devise: 0.0, // On garde 0.0 pour la compatibilité, mais on stocke les infos de devise dans un autre champ
+        devise: 0.0,
       );
 
       // Mise à jour avec les informations de devise
@@ -403,7 +425,7 @@ class _BuildPariScreenState extends State<BuildPariScreen> {
       if (context.mounted) {
         Navigator.pushNamed(
           context,
-          '/add_user', // Navigation vers l'écran des mises
+          '/add_user',
           arguments: {
             'betId': betId,
           },
