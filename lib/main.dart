@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:ti_pari/screens/pari/add_user_screen.dart';
+import 'package:ti_pari/screens/pari/bet_amounts_screen.dart';
+import 'package:ti_pari/screens/pari/bet_summary_screen.dart';
 import 'package:ti_pari/screens/pari/build_pari_screen.dart';
 import 'package:ti_pari/screens/pari/join_bet_screen.dart';
 import 'package:ti_pari/screens/pari/pari_screen.dart';
@@ -61,6 +63,8 @@ class MyApp extends StatelessWidget {
         '/add_user': (context) => const AddParticipantsScreen(),
         '/pari_screen': (context) => const BetSubjectScreen(),
         '/join_bet': (context) => const JoinBetScreen(),
+        '/bet_amount': (context) => const BetAmountScreen(),
+        '/bet_summary': (context) => const BetSummaryScreen(),
       },
     );
   }

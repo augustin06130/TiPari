@@ -218,7 +218,7 @@ class _BetSubjectScreenState extends State<BetSubjectScreen> {
         // Navigation vers l'écran suivant
         Navigator.pushNamed(
           context,
-          '/home',
+          '/bet_amount',
           arguments: {'betId': betId},
         );
         return;

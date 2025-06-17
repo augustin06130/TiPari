@@ -1,5 +1,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'dart:math' as math;
 
 class BetService {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
@@ -23,6 +24,9 @@ class BetService {
 
       print('Début de la création du pari pour: ${currentUser!.uid}'); // Debug
 
+      // Générer un code de jointure unique
+      final joinCode = await generateUniqueJoinCode();
+
       // Créer les données du pari
       Map<String, dynamic> betData = {
         'nom': nom,
@@ -37,9 +41,10 @@ class BetService {
         'participants': [], // Liste des UIDs des participants
         'totalParticipants': 0,
         'isPublic': true, // Par défaut public
+        'joinCode': joinCode, // Code de jointure à 6 chiffres
       };
 
-      print('Données du pari préparées'); // Debug
+      print('Données du pari préparées avec code: $joinCode'); // Debug
 
       // Ajouter le pari à la collection 'bets'
       DocumentReference betRef = await _firestore.collection('bets').add(betData);
@@ -248,6 +253,41 @@ class BetService {
     } catch (e) {
       print('Erreur joinBet: $e'); // Debug
       throw Exception('Erreur lors de la participation au pari: $e');
+    }
+  }
+
+  // Rejoindre un pari par code de jointure avec ajout automatique à l'historique
+  Future<String> joinBetByCodeWithHistory(String joinCode) async {
+    try {
+      if (currentUser == null) {
+        throw Exception('Utilisateur non connecté');
+      }
+
+      // Valider le format du code
+      if (!isValidJoinCode(joinCode)) {
+        throw Exception('Le code doit contenir exactement 6 chiffres');
+      }
+
+      print('Tentative de rejoindre le pari avec le code: $joinCode'); // Debug
+
+      // Trouver le pari par son code de jointure
+      final betId = await findBetIdByJoinCode(joinCode);
+      if (betId == null) {
+        throw Exception('Aucun pari trouvé avec ce code');
+      }
+
+      print('Pari trouvé avec ID: $betId'); // Debug
+
+      // Rejoindre le pari via la méthode existante
+      await joinBet(betId);
+
+      print('Participation au pari réussie via code'); // Debug
+      
+      // Retourner l'ID du pari pour permettre l'ajout à l'historique côté UI
+      return betId;
+    } catch (e) {
+      print('Erreur joinBetByCodeWithHistory: $e'); // Debug
+      throw Exception('Erreur lors de la participation: $e');
     }
   }
 
@@ -701,6 +741,306 @@ class BetService {
     } catch (e) {
       print('Erreur hasUserMadeChoices: $e'); // Debug
       return false;
+    }
+  }
+
+  // ========== MÉTHODES POUR GESTION DES MONTANTS ==========
+
+  // Mettre à jour les montants des mises d'un utilisateur
+  Future<void> updateUserMiseAmounts(String betId, Map<String, double> miseAmounts) async {
+    try {
+      if (currentUser == null) {
+        throw Exception('Utilisateur non connecté');
+      }
+
+      final currentUserId = currentUser!.uid;
+      print('Mise à jour des montants pour utilisateur: $currentUserId'); // Debug
+
+      // Vérifier que le pari existe et que l'utilisateur y participe
+      final betDoc = await _firestore.collection('bets').doc(betId).get();
+      if (!betDoc.exists) {
+        throw Exception('Pari non trouvé');
+      }
+
+      final betData = betDoc.data() as Map<String, dynamic>;
+      
+      // Vérifier que l'utilisateur est soit créateur soit participant
+      final participants = List<String>.from(betData['participants'] ?? []);
+      final isCreator = betData['creatorUid'] == currentUserId;
+      final isParticipant = participants.contains(currentUserId);
+      
+      if (!isCreator && !isParticipant) {
+        throw Exception('Vous devez participer au pari pour faire des mises');
+      }
+
+      // Récupérer les montants utilisateur actuels
+      Map<String, dynamic> userMiseAmounts = {};
+      if (betData['userMiseAmounts'] != null) {
+        userMiseAmounts = Map<String, dynamic>.from(betData['userMiseAmounts']);
+      }
+
+      // Convertir les montants en Map<String, dynamic> pour Firebase
+      Map<String, dynamic> amountsForFirebase = {};
+      miseAmounts.forEach((mise, amount) {
+        amountsForFirebase[mise] = amount;
+      });
+
+      // Mettre à jour les montants de l'utilisateur actuel
+      userMiseAmounts[currentUserId] = amountsForFirebase;
+
+      // Calculer le total pour l'utilisateur
+      double userTotal = miseAmounts.values.fold(0.0, (sum, amount) => sum + amount);
+
+      // Mettre à jour Firebase
+      await _firestore.collection('bets').doc(betId).update({
+        'userMiseAmounts': userMiseAmounts,
+        'userTotals.$currentUserId': userTotal, // Stocker le total par utilisateur
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+
+      print('Montants utilisateur mis à jour avec succès'); // Debug
+    } catch (e) {
+      print('Erreur updateUserMiseAmounts: $e'); // Debug
+      throw Exception('Erreur lors de la mise à jour des montants: $e');
+    }
+  }
+
+  // Obtenir les montants des mises de l'utilisateur actuel
+  Future<Map<String, double>> getUserMiseAmounts(String betId) async {
+    try {
+      if (currentUser == null) {
+        return {};
+      }
+
+      final currentUserId = currentUser!.uid;
+      final betDoc = await _firestore.collection('bets').doc(betId).get();
+      
+      if (!betDoc.exists) {
+        return {};
+      }
+
+      final data = betDoc.data() as Map<String, dynamic>;
+      
+      if (data['userMiseAmounts'] != null) {
+        final userAmounts = Map<String, dynamic>.from(data['userMiseAmounts']);
+        if (userAmounts[currentUserId] != null) {
+          final amounts = Map<String, dynamic>.from(userAmounts[currentUserId]);
+          return amounts.map((key, value) => MapEntry(key, (value as num).toDouble()));
+        }
+      }
+      
+      return {};
+    } catch (e) {
+      print('Erreur getUserMiseAmounts: $e'); // Debug
+      return {};
+    }
+  }
+
+  // Obtenir le total des mises d'un utilisateur
+  Future<double> getUserTotalAmount(String betId, [String? userId]) async {
+    try {
+      final targetUserId = userId ?? currentUser?.uid;
+      if (targetUserId == null) {
+        return 0.0;
+      }
+
+      final betDoc = await _firestore.collection('bets').doc(betId).get();
+      
+      if (!betDoc.exists) {
+        return 0.0;
+      }
+
+      final data = betDoc.data() as Map<String, dynamic>;
+      
+      if (data['userTotals'] != null) {
+        final userTotals = Map<String, dynamic>.from(data['userTotals']);
+        if (userTotals[targetUserId] != null) {
+          return (userTotals[targetUserId] as num).toDouble();
+        }
+      }
+      
+      return 0.0;
+    } catch (e) {
+      print('Erreur getUserTotalAmount: $e'); // Debug
+      return 0.0;
+    }
+  }
+
+  // Obtenir tous les montants de tous les utilisateurs pour un pari
+  Future<Map<String, Map<String, double>>> getAllUserMiseAmounts(String betId) async {
+    try {
+      final betDoc = await _firestore.collection('bets').doc(betId).get();
+      
+      if (!betDoc.exists) {
+        return {};
+      }
+
+      final data = betDoc.data() as Map<String, dynamic>;
+      
+      if (data['userMiseAmounts'] != null) {
+        final allUserAmounts = Map<String, dynamic>.from(data['userMiseAmounts']);
+        
+        Map<String, Map<String, double>> result = {};
+        allUserAmounts.forEach((userId, amounts) {
+          if (amounts is Map<String, dynamic>) {
+            result[userId] = amounts.map((mise, amount) => 
+              MapEntry(mise, (amount as num).toDouble()));
+          }
+        });
+        
+        return result;
+      }
+      
+      return {};
+    } catch (e) {
+      print('Erreur getAllUserMiseAmounts: $e'); // Debug
+      return {};
+    }
+  }
+
+  // ========== MÉTHODES POUR GESTION DES UTILISATEURS ==========
+
+  // Obtenir le nom d'un utilisateur par son UID
+  Future<String> getUserNameByUid(String uid) async {
+    try {
+      final userDoc = await _firestore.collection('users').doc(uid).get();
+      
+      if (userDoc.exists) {
+        final userData = userDoc.data() as Map<String, dynamic>;
+        return userData['name'] ?? userData['displayName'] ?? 'Utilisateur';
+      }
+      return 'Utilisateur';
+    } catch (e) {
+      print('Erreur getUserNameByUid: $e'); // Debug
+      return 'Utilisateur';
+    }
+  }
+
+  // Obtenir les noms de plusieurs utilisateurs
+  Future<Map<String, String>> getUserNamesByUids(List<String> uids) async {
+    Map<String, String> userNames = {};
+    
+    try {
+      for (String uid in uids) {
+        final userName = await getUserNameByUid(uid);
+        userNames[uid] = userName;
+      }
+      return userNames;
+    } catch (e) {
+      print('Erreur getUserNamesByUids: $e'); // Debug
+      return userNames;
+    }
+  }
+
+  // ========== MÉTHODES POUR GESTION DES CODES DE JOINTURE ==========
+
+  // Générer un code de jointure à 6 chiffres unique
+  Future<String> generateUniqueJoinCode() async {
+    String joinCode;
+    bool isUnique = false;
+    int attempts = 0;
+    const maxAttempts = 100;
+
+    do {
+      // Générer un code à 6 chiffres
+      joinCode = (100000 + (999999 - 100000) * math.Random().nextDouble()).floor().toString();
+      
+      // Vérifier l'unicité
+      final existingBet = await findBetIdByJoinCode(joinCode);
+      isUnique = existingBet == null;
+      attempts++;
+      
+      if (attempts >= maxAttempts) {
+        throw Exception('Impossible de générer un code unique après $maxAttempts tentatives');
+      }
+    } while (!isUnique);
+
+    return joinCode;
+  }
+
+  // Mettre à jour le code de jointure d'un pari
+  Future<void> updateBetJoinCode(String betId, String joinCode) async {
+    try {
+      if (currentUser == null) {
+        throw Exception('Utilisateur non connecté');
+      }
+
+      // Vérifier que l'utilisateur est le créateur du pari
+      final betDoc = await _firestore.collection('bets').doc(betId).get();
+      if (!betDoc.exists) {
+        throw Exception('Pari non trouvé');
+      }
+
+      final betData = betDoc.data() as Map<String, dynamic>;
+      if (betData['creatorUid'] != currentUser!.uid) {
+        throw Exception('Seul le créateur peut modifier le code de jointure');
+      }
+
+      // Vérifier que le code est valide
+      if (!isValidJoinCode(joinCode)) {
+        throw Exception('Le code de jointure doit contenir exactement 6 chiffres');
+      }
+
+      // Vérifier l'unicité du code
+      final existingBetId = await findBetIdByJoinCode(joinCode);
+      if (existingBetId != null && existingBetId != betId) {
+        throw Exception('Ce code de jointure est déjà utilisé');
+      }
+
+      // Mettre à jour le code
+      await _firestore.collection('bets').doc(betId).update({
+        'joinCode': joinCode,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+
+      print('Code de jointure mis à jour avec succès'); // Debug
+    } catch (e) {
+      throw Exception('Erreur lors de la mise à jour du code: $e');
+    }
+  }
+
+  // Rejoindre un pari par code de jointure
+  Future<void> joinBetByCode(String joinCode) async {
+    try {
+      if (currentUser == null) {
+        throw Exception('Utilisateur non connecté');
+      }
+
+      // Valider le format du code
+      if (!isValidJoinCode(joinCode)) {
+        throw Exception('Le code doit contenir exactement 6 chiffres');
+      }
+
+      print('Tentative de rejoindre le pari avec le code: $joinCode'); // Debug
+
+      // Trouver le pari par son code de jointure
+      final betId = await findBetIdByJoinCode(joinCode);
+      if (betId == null) {
+        throw Exception('Aucun pari trouvé avec ce code');
+      }
+
+      print('Pari trouvé avec ID: $betId'); // Debug
+
+      // Rejoindre le pari via la méthode existante
+      await joinBet(betId);
+
+      print('Participation au pari réussie via code'); // Debug
+    } catch (e) {
+      print('Erreur joinBetByCode: $e'); // Debug
+      throw Exception('Erreur lors de la participation: $e');
+    }
+  }
+
+  // Obtenir le code de jointure d'un pari
+  Future<String> getBetJoinCode(String betId) async {
+    try {
+      final betDoc = await getBetById(betId);
+      final betData = betDoc.data() as Map<String, dynamic>;
+      
+      return betData['joinCode']?.toString() ?? '';
+    } catch (e) {
+      print('Erreur getBetJoinCode: $e'); // Debug
+      return '';
     }
   }
 }
