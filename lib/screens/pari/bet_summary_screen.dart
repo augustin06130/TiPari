@@ -4,6 +4,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../services/bet_service.dart';
 import '../../services/auth_service.dart';
+import 'dart:async'; // Ajout pour Timer
 
 class BetSummaryScreen extends StatefulWidget {
   const BetSummaryScreen({Key? key}) : super(key: key);
@@ -40,6 +41,12 @@ class _BetSummaryScreenState extends State<BetSummaryScreen> {
   final TextEditingController _newAmountController = TextEditingController();
   Map<String, TextEditingController> _amountControllers = {};
 
+  // AJOUT : Variables pour l'auto-refresh
+  Timer? _refreshTimer;
+  StreamSubscription<DocumentSnapshot>? _betSubscription;
+  bool _isRefreshing = false;
+  DateTime _lastRefresh = DateTime.now();
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -57,6 +64,153 @@ class _BetSummaryScreenState extends State<BetSummaryScreen> {
         _initialized = true;
         currentUserId = _betService.currentUser?.uid;
         _loadBetData();
+        _setupAutoRefresh(); // AJOUT : Configuration de l'auto-refresh
+      }
+    }
+  }
+
+  // NOUVEAU : Configuration de l'auto-refresh
+  void _setupAutoRefresh() {
+    // 1. Écoute en temps réel des changements du pari via Firestore
+    _betSubscription = FirebaseFirestore.instance
+        .collection('paris')
+        .doc(betId)
+        .snapshots()
+        .listen((snapshot) {
+      if (snapshot.exists && mounted) {
+        _handleBetDataUpdate(snapshot);
+      }
+    }, onError: (error) {
+      print('Erreur lors de l\'écoute des changements: $error');
+    });
+
+    // 2. Timer de sauvegarde pour refresh périodique (toutes les 30 secondes)
+    _refreshTimer = Timer.periodic(const Duration(seconds: 30), (timer) {
+      if (mounted && !_isRefreshing) {
+        _performPeriodicRefresh();
+      }
+    });
+  }
+
+  // NOUVEAU : Gestion des mises à jour en temps réel
+  void _handleBetDataUpdate(DocumentSnapshot snapshot) async {
+    if (_isRefreshing) return; // Éviter les conflits
+
+    try {
+      final newBetData = snapshot.data() as Map<String, dynamic>?;
+      if (newBetData == null) return;
+
+      // Vérifier s'il y a eu des changements significatifs
+      bool shouldFullRefresh = false;
+
+      // Comparer les participants
+      final currentParticipants = List<String>.from(betData?['participants'] ?? []);
+      final newParticipants = List<String>.from(newBetData['participants'] ?? []);
+      if (currentParticipants.length != newParticipants.length) {
+        shouldFullRefresh = true;
+      }
+
+      // Comparer les mises
+      final currentMises = betData?['mise'] as List?;
+      final newMises = newBetData['mise'] as List?;
+      if ((currentMises?.length ?? 0) != (newMises?.length ?? 0)) {
+        shouldFullRefresh = true;
+      }
+
+      // Comparer le statut
+      if (betData?['status'] != newBetData['status']) {
+        shouldFullRefresh = true;
+      }
+
+      // Mettre à jour betData
+      setState(() {
+        betData = newBetData;
+      });
+
+      if (shouldFullRefresh) {
+        print('Changement détecté, rechargement complet...');
+        _performFullRefresh();
+      }
+
+    } catch (e) {
+      print('Erreur lors de la mise à jour en temps réel: $e');
+    }
+  }
+
+  // NOUVEAU : Refresh périodique léger
+  void _performPeriodicRefresh() async {
+    if (!mounted || _isRefreshing) return;
+
+    // Éviter les refresh trop fréquents
+    if (DateTime.now().difference(_lastRefresh).inSeconds < 15) {
+      return;
+    }
+
+    print('Refresh périodique des montants...');
+    _lastRefresh = DateTime.now();
+
+    try {
+      // Recharger uniquement les montants et choix (plus léger)
+      final newAllUserAmounts = await _betService.getAllUserMiseAmounts(betId);
+      final newAllUserChoices = await _betService.getAllUserMiseChoices(betId);
+
+      if (mounted) {
+        setState(() {
+          allUserAmounts = newAllUserAmounts;
+          allUserChoices = newAllUserChoices;
+        });
+        _calculateTotals();
+      }
+    } catch (e) {
+      print('Erreur lors du refresh périodique: $e');
+    }
+  }
+
+  // NOUVEAU : Refresh complet
+  void _performFullRefresh() async {
+    if (!mounted || _isRefreshing) return;
+
+    _isRefreshing = true;
+    print('Refresh complet en cours...');
+
+    try {
+      // Recharger toutes les données
+      await _loadUserNames();
+      allUserAmounts = await _betService.getAllUserMiseAmounts(betId);
+      allUserChoices = await _betService.getAllUserMiseChoices(betId);
+      _calculateTotals();
+      _initializeAmountControllers();
+
+      if (mounted) {
+        setState(() {
+          // Force rebuild
+        });
+      }
+    } catch (e) {
+      print('Erreur lors du refresh complet: $e');
+    } finally {
+      _isRefreshing = false;
+    }
+  }
+
+  // NOUVEAU : Méthode pour refresh manuel
+  Future<void> _manualRefresh() async {
+    if (_isRefreshing) return;
+
+    setState(() {
+      _isRefreshing = true;
+    });
+
+    try {
+      await _loadBetData();
+      _showSnackBar('Données mises à jour !');
+    } catch (e) {
+      _showSnackBar('Erreur lors de la mise à jour: $e', isError: true);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isRefreshing = false;
+        });
       }
     }
   }
@@ -109,7 +263,6 @@ class _BetSummaryScreenState extends State<BetSummaryScreen> {
       });
     }
   }
-
 
   void _initializeAmountControllers() {
     // Nettoyer les anciens contrôleurs
@@ -256,7 +409,8 @@ class _BetSummaryScreenState extends State<BetSummaryScreen> {
       _newMiseController.clear();
       _newAmountController.clear();
       _showSnackBar('Mise ajoutée avec succès !');
-      await _loadBetData(); // Recharger les données
+      
+      // MODIFICATION : Pas besoin de recharger manuellement, l'auto-refresh va s'en charger
       setState(() {
         showAddMise = false;
       });
@@ -314,7 +468,7 @@ class _BetSummaryScreenState extends State<BetSummaryScreen> {
       await _removeAmountsForMise(mise);
       
       _showSnackBar('Mise supprimée avec succès !');
-      await _loadBetData(); // Recharger les données
+      // MODIFICATION : Pas besoin de recharger manuellement
       
     } catch (e) {
       _showSnackBar('Erreur: ${e.toString()}', isError: true);
@@ -484,7 +638,7 @@ class _BetSummaryScreenState extends State<BetSummaryScreen> {
       await _betService.updateUserMiseAmounts(betId, updatedAmounts);
       
       _showSnackBar('Montants mis à jour avec succès !');
-      await _loadBetData(); // Recharger les données
+      // MODIFICATION : Pas besoin de recharger manuellement
       
       setState(() {
         showEditAmounts = false;
@@ -575,49 +729,55 @@ class _BetSummaryScreenState extends State<BetSummaryScreen> {
       body: SafeArea(
         child: Column(
           children: [
-            // Header
+            // Header MODIFIÉ avec indicateur de refresh
             _buildHeader(),
             
-            // Contenu principal
+            // Contenu principal avec RefreshIndicator
             Expanded(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(16.0),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Statut du pari et informations générales
-                    _buildBetInfoCard(),
-                    
-                    const SizedBox(height: 16),
-                    
-                    // Code généré et statistiques
-                    _buildStatsCard(),
-                    
-                    const SizedBox(height: 16),
-                    
-                    // Liste des participants et leurs mises
-                    _buildParticipantsSection(),
-                    
-                    const SizedBox(height: 16),
-                    
-                    // Gestion des mises (si actif)
-                    if (_isBetActive()) ...[
-                      _buildMiseManagementSection(),
+              child: RefreshIndicator(
+                onRefresh: _manualRefresh,
+                color: const Color(0xFF10B981),
+                backgroundColor: const Color(0xFF1F2937),
+                child: SingleChildScrollView(
+                  physics: const AlwaysScrollableScrollPhysics(), // Permet le pull-to-refresh même si le contenu ne scroll pas
+                  padding: const EdgeInsets.all(16.0),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Statut du pari et informations générales
+                      _buildBetInfoCard(),
+                      
                       const SizedBox(height: 16),
-                    ],
-                    
-                    // Actions du créateur
-                    if (isCreator) ...[
-                      _buildCreatorActions(),
+                      
+                      // Code généré et statistiques
+                      _buildStatsCard(),
+                      
                       const SizedBox(height: 16),
+                      
+                      // Liste des participants et leurs mises
+                      _buildParticipantsSection(),
+                      
+                      const SizedBox(height: 16),
+                      
+                      // Gestion des mises (si actif)
+                      if (_isBetActive()) ...[
+                        _buildMiseManagementSection(),
+                        const SizedBox(height: 16),
+                      ],
+                      
+                      // Actions du créateur
+                      if (isCreator) ...[
+                        _buildCreatorActions(),
+                        const SizedBox(height: 16),
+                      ],
+                      
+                      // QR Code et partage (si actif)
+                      if (_isBetActive()) _buildShareSection(),
+                      
+                      // Bouton vers écran de suivi (si en cours)
+                      if (_isBetOngoing()) _buildTrackingButton(),
                     ],
-                    
-                    // QR Code et partage (si actif)
-                    if (_isBetActive()) _buildShareSection(),
-                    
-                    // Bouton vers écran de suivi (si en cours)
-                    if (_isBetOngoing()) _buildTrackingButton(),
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -638,32 +798,57 @@ class _BetSummaryScreenState extends State<BetSummaryScreen> {
           ),
           Expanded(
             child: Center(
-              child: RichText(
-                text: const TextSpan(
-                  children: [
-                    TextSpan(
-                      text: 'Ti',
-                      style: TextStyle(
-                        fontSize: 24,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.white,
-                      ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  RichText(
+                    text: const TextSpan(
+                      children: [
+                        TextSpan(
+                          text: 'Ti',
+                          style: TextStyle(
+                            fontSize: 24,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.white,
+                          ),
+                        ),
+                        TextSpan(
+                          text: 'Pari',
+                          style: TextStyle(
+                            fontSize: 24,
+                            fontWeight: FontWeight.bold,
+                            color: Color(0xFF10B981), // green-500
+                          ),
+                        ),
+                      ],
                     ),
-                    TextSpan(
-                      text: 'Pari',
-                      style: TextStyle(
-                        fontSize: 24,
-                        fontWeight: FontWeight.bold,
-                        color: Color(0xFF10B981), // green-500
+                  ),
+                  // AJOUT : Indicateur de refresh
+                  if (_isRefreshing) ...[
+                    const SizedBox(width: 8),
+                    const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF10B981)),
                       ),
                     ),
                   ],
-                ),
+                ],
               ),
             ),
           ),
+          // Bouton refresh manuel
+          IconButton(
+            icon: const Icon(Icons.refresh, color: Colors.white),
+            onPressed: _isRefreshing ? null : _manualRefresh,
+            tooltip: 'Actualiser',
+          ),
           // Bouton pour retourner au home
           IconButton(
+            // Suite du code après _buildHeader()...
+
             icon: const Icon(Icons.home, color: Colors.white),
             onPressed: _navigateToHome,
             tooltip: 'Retour à l\'accueil',
@@ -762,6 +947,19 @@ class _BetSummaryScreenState extends State<BetSummaryScreen> {
                   ),
                 ),
               ],
+            ),
+          ],
+          
+          // AJOUT : Indicateur de dernière mise à jour
+          if (!_isRefreshing && DateTime.now().difference(_lastRefresh).inSeconds > 5) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Dernière mise à jour : il y a ${DateTime.now().difference(_lastRefresh).inSeconds}s',
+              style: const TextStyle(
+                fontSize: 10,
+                color: Color(0xFF6B7280),
+                fontStyle: FontStyle.italic,
+              ),
             ),
           ],
         ],
@@ -903,339 +1101,344 @@ class _BetSummaryScreenState extends State<BetSummaryScreen> {
       ],
     );
   }
-    
-Widget _buildParticipantCard(String userId, String userName, {bool isCreator = false}) {
-  final userAmounts = allUserAmounts[userId] ?? {};
-  final userChoices = allUserChoices[userId] ?? [];
-  final userTotal = userTotals[userId] ?? 0.0;
-  final isCurrentUser = userId == currentUserId;
 
-  // AMÉLIORATION 1: Gestion robuste du nom d'utilisateur
-  String displayName = userName;
-  if (displayName.isEmpty || displayName == 'Utilisateur') {
-    // Essayer de récupérer le nom depuis les données du pari
-    if (betData != null && betData!['participantNames'] != null) {
-      final participantNames = Map<String, dynamic>.from(betData!['participantNames']);
-      displayName = participantNames[userId]?.toString() ?? 'Utilisateur';
-    }
-    
-    // Si c'est l'utilisateur actuel, utiliser son displayName
-    if (isCurrentUser && _authService.currentUser?.displayName != null) {
-      displayName = _authService.currentUser!.displayName!;
-    }
-    
-    // Fallback: utiliser l'email si disponible
-    if (displayName == 'Utilisateur' && isCreator && betData != null) {
-      final creatorEmail = betData!['creatorEmail']?.toString();
-      if (creatorEmail != null && creatorEmail.isNotEmpty) {
-        displayName = creatorEmail.split('@')[0]; // Prendre la partie avant le @
+  // La méthode _buildParticipantCard reste identique à celle du code de base
+  
+  Widget _buildParticipantCard(String userId, String userName, {bool isCreator = false}) {
+    final userAmounts = allUserAmounts[userId] ?? {};
+    final userChoices = allUserChoices[userId] ?? [];
+    final userTotal = userTotals[userId] ?? 0.0;
+    final isCurrentUser = userId == currentUserId;
+
+    // AMÉLIORATION 1: Gestion robuste du nom d'utilisateur
+    String displayName = userName;
+    if (displayName.isEmpty || displayName == 'Utilisateur') {
+      // Essayer de récupérer le nom depuis les données du pari
+      if (betData != null && betData!['participantNames'] != null) {
+        final participantNames = Map<String, dynamic>.from(betData!['participantNames']);
+        displayName = participantNames[userId]?.toString() ?? 'Utilisateur';
+      }
+      
+      // Si c'est l'utilisateur actuel, utiliser son displayName
+      if (isCurrentUser && _authService.currentUser?.displayName != null) {
+        displayName = _authService.currentUser!.displayName!;
+      }
+      
+      // Fallback: utiliser l'email si disponible
+      if (displayName == 'Utilisateur' && isCreator && betData != null) {
+        final creatorEmail = betData!['creatorEmail']?.toString();
+        if (creatorEmail != null && creatorEmail.isNotEmpty) {
+          displayName = creatorEmail.split('@')[0]; // Prendre la partie avant le @
+        }
       }
     }
-  }
 
-  return Container(
-    width: double.infinity,
-    margin: const EdgeInsets.only(bottom: 12),
-    padding: const EdgeInsets.all(16),
-    decoration: BoxDecoration(
-      color: isCurrentUser 
-          ? const Color(0xFF065F46) // green-800 pour l'utilisateur actuel
-          : const Color(0xFF374151), // gray-700
-      borderRadius: BorderRadius.circular(12),
-      border: isCurrentUser 
-          ? Border.all(color: const Color(0xFF10B981), width: 2)
-          : null,
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // En-tête utilisateur
-        Row(
-          children: [
-            CircleAvatar(
-              radius: 20,
-              backgroundColor: isCreator 
-                  ? const Color(0xFF10B981) 
-                  : const Color(0xFF6B7280),
-              child: Text(
-                displayName.isNotEmpty ? displayName[0].toUpperCase() : 'U',
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.bold,
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: isCurrentUser 
+            ? const Color(0xFF065F46) // green-800 pour l'utilisateur actuel
+            : const Color(0xFF374151), // gray-700
+        borderRadius: BorderRadius.circular(12),
+        border: isCurrentUser 
+            ? Border.all(color: const Color(0xFF10B981), width: 2)
+            : null,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // En-tête utilisateur
+          Row(
+            children: [
+              CircleAvatar(
+                radius: 20,
+                backgroundColor: isCreator 
+                    ? const Color(0xFF10B981) 
+                    : const Color(0xFF6B7280),
+                child: Text(
+                  displayName.isNotEmpty ? displayName[0].toUpperCase() : 'U',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            displayName,
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
+                              color: isCurrentUser 
+                                  ? const Color(0xFF10B981)
+                                  : Colors.white,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        if (isCreator) ...[
+                          const SizedBox(width: 4),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF10B981),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: const Text(
+                              'CRÉATEUR',
+                              style: TextStyle(
+                                fontSize: 9,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ],
+                        if (isCurrentUser) ...[
+                          const SizedBox(width: 4),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF3B82F6),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: const Text(
+                              'VOUS',
+                              style: TextStyle(
+                                fontSize: 9,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Total: $currencySymbol${userTotal.toStringAsFixed(2)}',
+                            style: TextStyle(
+                              fontSize: 14,
+                              color: isCurrentUser 
+                                  ? const Color(0xFF34D399)
+                                  : const Color(0xFF9CA3AF),
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                        // AMÉLIORATION 2: Afficher l'UID pour debug si le nom n'est pas disponible
+                        if (displayName == 'Utilisateur') ...[
+                          Text(
+                            'ID: ${userId.substring(0, 8)}...',
+                            style: const TextStyle(
+                              fontSize: 10,
+                              color: Color(0xFF6B7280),
+                              fontStyle: FontStyle.italic,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              // AMÉLIORATION 3: Bouton pour recharger le nom si nécessaire
+              if (displayName == 'Utilisateur' && !isLoading) ...[
+                IconButton(
+                  onPressed: () async {
+                    await _refreshUserNames();
+                  },
+                  icon: const Icon(
+                    Icons.refresh,
+                    color: Color(0xFF6B7280),
+                    size: 16,
+                  ),
+                  tooltip: 'Recharger le nom',
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(
+                    minWidth: 24,
+                    minHeight: 24,
+                  ),
+                ),
+              ],
+            ],
+          ),
+          
+          // Mises de l'utilisateur
+          if (userAmounts.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            const Divider(color: Color(0xFF4B5563)),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Mises avec montants:',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: Color(0xFF9CA3AF),
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+                if (isCurrentUser && !_isBetClosed())
+                  GestureDetector(
+                    onTap: () {
+                      setState(() {
+                        showEditAmounts = !showEditAmounts;
+                      });
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF10B981),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        showEditAmounts ? 'Terminer' : 'Modifier',
+                        style: const TextStyle(
+                          fontSize: 10,
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
+            const SizedBox(height: 8),
+            ...userAmounts.entries.map((entry) {
+              final mise = entry.key;
+              final amount = entry.value;
+              
+              return Container(
+                margin: const EdgeInsets.only(bottom: 4),
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        mise,
+                        style: TextStyle(
+                          fontSize: 14,
+                          color: isCurrentUser 
+                              ? const Color(0xFF10B981)
+                              : const Color(0xFFCBD5E1),
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    if (isCurrentUser && showEditAmounts && !_isBetClosed()) ...[
+                      SizedBox(
+                        width: 80,
+                        child: TextField(
+                          controller: _amountControllers[mise] ?? TextEditingController(),
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 14,
+                          ),
+                          keyboardType: TextInputType.number,
+                          decoration: InputDecoration(
+                            isDense: true,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                            prefixText: currencySymbol,
+                            prefixStyle: const TextStyle(
+                              color: Color(0xFF10B981),
+                              fontSize: 12,
+                            ),
+                            border: const OutlineInputBorder(),
+                            enabledBorder: const OutlineInputBorder(
+                              borderSide: BorderSide(color: Color(0xFF374151)),
+                            ),
+                            focusedBorder: const OutlineInputBorder(
+                              borderSide: BorderSide(color: Color(0xFF10B981)),
+                            ),
+                          ),
+                          onSubmitted: (_) => _updateUserAmounts(),
+                        ),
+                      ),
+                    ] else ...[
+                      Container(
+                        constraints: const BoxConstraints(minWidth: 80),
                         child: Text(
-                          displayName,
+                          '$currencySymbol${amount.toStringAsFixed(2)}',
                           style: TextStyle(
-                            fontSize: 16,
+                            fontSize: 14,
                             fontWeight: FontWeight.w600,
                             color: isCurrentUser 
                                 ? const Color(0xFF10B981)
                                 : Colors.white,
                           ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.right,
                         ),
                       ),
-                      if (isCreator) ...[
-                        const SizedBox(width: 4),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF10B981),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: const Text(
-                            'CRÉATEUR',
-                            style: TextStyle(
-                              fontSize: 9,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ),
-                      ],
-                      if (isCurrentUser) ...[
-                        const SizedBox(width: 4),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF3B82F6),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: const Text(
-                            'VOUS',
-                            style: TextStyle(
-                              fontSize: 9,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ),
-                      ],
                     ],
-                  ),
-                  const SizedBox(height: 4),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          'Total: $currencySymbol${userTotal.toStringAsFixed(2)}',
-                          style: TextStyle(
-                            fontSize: 14,
-                            color: isCurrentUser 
-                                ? const Color(0xFF34D399)
-                                : const Color(0xFF9CA3AF),
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ),
-                      // AMÉLIORATION 2: Afficher l'UID pour debug si le nom n'est pas disponible
-                      if (displayName == 'Utilisateur') ...[
-                        Text(
-                          'ID: ${userId.substring(0, 8)}...',
-                          style: const TextStyle(
-                            fontSize: 10,
-                            color: Color(0xFF6B7280),
-                            fontStyle: FontStyle.italic,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            // AMÉLIORATION 3: Bouton pour recharger le nom si nécessaire
-            if (displayName == 'Utilisateur' && !isLoading) ...[
-              IconButton(
-                onPressed: () async {
-                  await _refreshUserNames();
-                },
-                icon: const Icon(
-                  Icons.refresh,
-                  color: Color(0xFF6B7280),
-                  size: 16,
-                ),
-                tooltip: 'Recharger le nom',
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(
-                  minWidth: 24,
-                  minHeight: 24,
-                ),
-              ),
-            ],
-          ],
-        ),
-        
-        // Mises de l'utilisateur
-        if (userAmounts.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          const Divider(color: Color(0xFF4B5563)),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              const Expanded(
-                child: Text(
-                  'Mises avec montants:',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: Color(0xFF9CA3AF),
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ),
-              if (isCurrentUser && !_isBetClosed())
-                GestureDetector(
-                  onTap: () {
-                    setState(() {
-                      showEditAmounts = !showEditAmounts;
-                    });
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF10B981),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Text(
-                      showEditAmounts ? 'Terminer' : 'Modifier',
-                      style: const TextStyle(
-                        fontSize: 10,
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          ...userAmounts.entries.map((entry) {
-            final mise = entry.key;
-            final amount = entry.value;
-            
-            return Container(
-              margin: const EdgeInsets.only(bottom: 4),
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      mise,
-                      style: TextStyle(
-                        fontSize: 14,
-                        color: isCurrentUser 
-                            ? const Color(0xFF10B981)
-                            : const Color(0xFFCBD5E1),
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  if (isCurrentUser && showEditAmounts && !_isBetClosed()) ...[
-                    SizedBox(
-                      width: 80,
-                      child: TextField(
-                        controller: _amountControllers[mise] ?? TextEditingController(),
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 14,
-                        ),
-                        keyboardType: TextInputType.number,
-                        decoration: InputDecoration(
-                          isDense: true,
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 4,
-                          ),
-                          prefixText: currencySymbol,
-                          prefixStyle: const TextStyle(
-                            color: Color(0xFF10B981),
-                            fontSize: 12,
-                          ),
-                          border: const OutlineInputBorder(),
-                          enabledBorder: const OutlineInputBorder(
-                            borderSide: BorderSide(color: Color(0xFF374151)),
-                          ),
-                          focusedBorder: const OutlineInputBorder(
-                            borderSide: BorderSide(color: Color(0xFF10B981)),
-                          ),
-                        ),
-                        onSubmitted: (_) => _updateUserAmounts(),
-                      ),
-                    ),
-                  ] else ...[
-                    Container(
-                      constraints: const BoxConstraints(minWidth: 80),
-                      child: Text(
-                        '$currencySymbol${amount.toStringAsFixed(2)}',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: isCurrentUser 
-                              ? const Color(0xFF10B981)
-                              : Colors.white,
-                        ),
-                        textAlign: TextAlign.right,
-                      ),
-                    ),
                   ],
-                ],
+                ),
+              );
+            }).toList(),
+            if (isCurrentUser && showEditAmounts && !_isBetClosed()) ...[
+              const SizedBox(height: 8),
+              ElevatedButton(
+                onPressed: _updateUserAmounts,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF10B981),
+                  minimumSize: const Size(double.infinity, 32),
+                ),
+                child: const Text(
+                  'Sauvegarder les montants',
+                  style: TextStyle(fontSize: 12, color: Colors.white),
+                ),
               ),
-            );
-          }).toList(),
-          if (isCurrentUser && showEditAmounts && !_isBetClosed()) ...[
+            ],
+          ] else if (userChoices.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            const Divider(color: Color(0xFF4B5563)),
             const SizedBox(height: 8),
-            ElevatedButton(
-              onPressed: _updateUserAmounts,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF10B981),
-                minimumSize: const Size(double.infinity, 32),
+            Text(
+              'Mises sélectionnées sans montant: ${userChoices.join(", ")}',
+              style: const TextStyle(
+                fontSize: 12,
+                color: Color(0xFF9CA3AF),
+                fontStyle: FontStyle.italic,
               ),
-              child: const Text(
-                'Sauvegarder les montants',
-                style: TextStyle(fontSize: 12, color: Colors.white),
+            ),
+          ] else ...[
+            const SizedBox(height: 8),
+            Text(
+              'Aucune mise enregistrée',
+              style: const TextStyle(
+                fontSize: 12,
+                color: Color(0xFF9CA3AF),
+                fontStyle: FontStyle.italic,
               ),
             ),
           ],
-        ] else if (userChoices.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          const Divider(color: Color(0xFF4B5563)),
-          const SizedBox(height: 8),
-          Text(
-            'Mises sélectionnées sans montant: ${userChoices.join(", ")}',
-            style: const TextStyle(
-              fontSize: 12,
-              color: Color(0xFF9CA3AF),
-              fontStyle: FontStyle.italic,
-            ),
-          ),
-        ] else ...[
-          const SizedBox(height: 8),
-          Text(
-            'Aucune mise enregistrée',
-            style: const TextStyle(
-              fontSize: 12,
-              color: Color(0xFF9CA3AF),
-              fontStyle: FontStyle.italic,
-            ),
-          ),
         ],
-      ],
-    ),
-  );
-}
+      ),
+    );
+  }
+
+  // Les autres méthodes (_buildMiseManagementSection, _buildCreatorActions, etc.) 
+  // restent identiques au code de base...
 
   Widget _buildMiseManagementSection() {
     return Column(
@@ -1440,6 +1643,9 @@ Widget _buildParticipantCard(String userId, String userName, {bool isCreator = f
       ],
     );
   }
+
+  // Toutes les autres méthodes restent identiques...
+  // [Inclure toutes les autres méthodes du code de base]
 
   Widget _buildCreatorActions() {
     return Container(
@@ -1997,6 +2203,10 @@ Widget _buildParticipantCard(String userId, String userName, {bool isCreator = f
 
   @override
   void dispose() {
+    // AJOUT : Nettoyer les ressources de l'auto-refresh
+    _refreshTimer?.cancel();
+    _betSubscription?.cancel();
+    
     _newMiseController.dispose();
     _newAmountController.dispose();
     // Nettoyer tous les contrôleurs d'amount
