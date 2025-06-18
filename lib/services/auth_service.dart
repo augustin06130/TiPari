@@ -1,5 +1,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:ti_pari/services/bet_service.dart';
 
 class AuthService {
   final FirebaseAuth _auth = FirebaseAuth.instance;
@@ -338,6 +339,222 @@ class AuthService {
       });
     } catch (e) {
       throw Exception('Erreur lors de la mise à jour du statut: $e');
+    }
+  }
+
+// Ajoutez ces méthodes dans votre AuthService pour la synchronisation
+
+  // NOUVELLE MÉTHODE: Synchroniser l'historique avec les données réelles de Firestore
+  Future<void> syncHistoryWithFirestore(String uid, BetService betService) async {
+    try {
+      print('Synchronisation de l\'historique avec Firestore pour $uid');
+      
+      // 1. Récupérer tous les paris actuels de l'utilisateur depuis Firestore
+      final userBets = await betService.getUserParticipatedBetsWithMetadata(uid);
+      
+      // 2. Récupérer l'historique local actuel
+      final currentHistory = await getUserBetHistory(uid);
+      
+      // 3. Créer une map pour un accès rapide
+      Map<String, Map<String, dynamic>> historyMap = {};
+      for (var item in currentHistory) {
+        if (item['betId'] != null) {
+          historyMap[item['betId']] = item;
+        }
+      }
+      
+      // 4. Parcourir tous les paris Firestore et créer l'historique synchronisé
+      List<Map<String, dynamic>> synchronizedHistory = [];
+      
+      for (var betData in userBets) {
+        final betId = betData['betId'];
+        final firestoreStatus = betData['status'] ?? 'active';
+        final role = betData['role'];
+        final isCreator = betData['isCreator'] ?? false;
+        
+        Map<String, dynamic> historyItem;
+        
+        if (historyMap.containsKey(betId)) {
+          // Élément existant - mettre à jour
+          historyItem = Map<String, dynamic>.from(historyMap[betId]!);
+          
+          // Vérifier et mettre à jour les champs qui ont pu changer
+          if (historyItem['status'] != firestoreStatus) {
+            historyItem['status'] = firestoreStatus;
+            historyItem['lastUpdated'] = DateTime.now().toIso8601String();
+            historyItem['statusUpdatedAt'] = DateTime.now().toIso8601String();
+          }
+          
+          // Mettre à jour d'autres champs
+          historyItem['nom'] = betData['nom'] ?? historyItem['nom'] ?? 'Pari sans nom';
+          historyItem['description'] = betData['description'] ?? historyItem['description'] ?? '';
+          historyItem['theme'] = betData['theme'] ?? historyItem['theme'] ?? 'Sans thème';
+          historyItem['role'] = role;
+          historyItem['isCreator'] = isCreator;
+          historyItem['joinCode'] = betData['joinCode'] ?? historyItem['joinCode'] ?? '';
+          historyItem['creatorUid'] = betData['creatorUid'];
+          
+        } else {
+          // Nouvel élément - créer
+          historyItem = {
+            'betId': betId,
+            'nom': betData['nom'] ?? 'Pari sans nom',
+            'description': betData['description'] ?? '',
+            'theme': betData['theme'] ?? 'Sans thème',
+            'status': firestoreStatus,
+            'role': role,
+            'isCreator': isCreator,
+            'joinCode': betData['joinCode'] ?? '',
+            'creatorUid': betData['creatorUid'],
+            'addedAt': DateTime.now().toIso8601String(),
+            'participatedAt': DateTime.now().toIso8601String(),
+            'lastUpdated': DateTime.now().toIso8601String(),
+          };
+        }
+        
+        synchronizedHistory.add(historyItem);
+      }
+      
+      // 5. Sauvegarder l'historique synchronisé
+      await _saveSynchronizedHistory(uid, synchronizedHistory);
+      
+      print('Historique synchronisé avec ${synchronizedHistory.length} éléments');
+      
+    } catch (e) {
+      print('Erreur lors de la synchronisation de l\'historique: $e');
+      throw Exception('Erreur de synchronisation: $e');
+    }
+  }
+
+  // MÉTHODE PRIVÉE: Sauvegarder l'historique synchronisé
+  Future<void> _saveSynchronizedHistory(String uid, List<Map<String, dynamic>> history) async {
+    try {
+      await updateUserData(uid, {
+        'historyBets': history,
+        'lastHistorySync': FieldValue.serverTimestamp(),
+        'historySyncVersion': DateTime.now().millisecondsSinceEpoch,
+      });
+    } catch (e) {
+      print('Erreur lors de la sauvegarde de l\'historique synchronisé: $e');
+      throw e;
+    }
+  }
+
+  // NOUVELLE MÉTHODE: Vérifier si l'historique nécessite une synchronisation
+  Future<bool> shouldSyncHistory(String uid) async {
+    try {
+      final userDoc = await _firestore.collection('users').doc(uid).get();
+      
+      if (!userDoc.exists) return true;
+      
+      final data = userDoc.data() as Map<String, dynamic>;
+      final lastSync = data['lastHistorySync'];
+      
+      if (lastSync == null) return true;
+      
+      // Synchroniser si la dernière sync date de plus de 5 minutes
+      if (lastSync is Timestamp) {
+        final lastSyncTime = lastSync.toDate();
+        final now = DateTime.now();
+        final difference = now.difference(lastSyncTime);
+        
+        return difference.inMinutes > 5;
+      }
+      
+      return true;
+    } catch (e) {
+      print('Erreur shouldSyncHistory: $e');
+      return true; // En cas d'erreur, synchroniser par sécurité
+    }
+  }
+
+  // NOUVELLE MÉTHODE: Mettre à jour le statut de plusieurs paris dans l'historique
+  Future<void> updateMultipleBetStatusInHistory(String uid, Map<String, String> statusUpdates) async {
+    try {
+      if (statusUpdates.isEmpty) return;
+      
+      final userRef = _firestore.collection('users').doc(uid);
+      
+      await _firestore.runTransaction((transaction) async {
+        final userDoc = await transaction.get(userRef);
+        
+        if (userDoc.exists) {
+          final data = userDoc.data() as Map<String, dynamic>;
+          
+          if (data['historyBets'] != null) {
+            List<Map<String, dynamic>> historyBets = 
+                List<Map<String, dynamic>>.from(data['historyBets']);
+            
+            bool hasChanges = false;
+            
+            // Mettre à jour tous les paris concernés
+            for (int i = 0; i < historyBets.length; i++) {
+              final betId = historyBets[i]['betId'];
+              if (statusUpdates.containsKey(betId)) {
+                final newStatus = statusUpdates[betId]!;
+                if (historyBets[i]['status'] != newStatus) {
+                  historyBets[i]['status'] = newStatus;
+                  historyBets[i]['statusUpdatedAt'] = DateTime.now().toIso8601String();
+                  historyBets[i]['lastUpdated'] = DateTime.now().toIso8601String();
+                  hasChanges = true;
+                }
+              }
+            }
+            
+            if (hasChanges) {
+              transaction.update(userRef, {
+                'historyBets': historyBets,
+                'updatedAt': FieldValue.serverTimestamp(),
+                'lastBatchStatusUpdate': FieldValue.serverTimestamp(),
+              });
+              
+              print('${statusUpdates.length} statuts mis à jour dans l\'historique');
+            }
+          }
+        }
+      });
+    } catch (e) {
+      print('Erreur updateMultipleBetStatusInHistory: $e');
+      throw Exception('Erreur lors de la mise à jour des statuts: $e');
+    }
+  }
+
+  // NOUVELLE MÉTHODE: Nettoyer l'historique des paris supprimés
+  Future<void> cleanupDeletedBetsFromHistory(String uid, List<String> existingBetIds) async {
+    try {
+      final userRef = _firestore.collection('users').doc(uid);
+      
+      await _firestore.runTransaction((transaction) async {
+        final userDoc = await transaction.get(userRef);
+        
+        if (userDoc.exists) {
+          final data = userDoc.data() as Map<String, dynamic>;
+          
+          if (data['historyBets'] != null) {
+            List<Map<String, dynamic>> historyBets = 
+                List<Map<String, dynamic>>.from(data['historyBets']);
+            
+            // Filtrer pour garder seulement les paris qui existent encore
+            final cleanedHistory = historyBets.where((item) {
+              final betId = item['betId'];
+              return betId != null && existingBetIds.contains(betId);
+            }).toList();
+            
+            if (cleanedHistory.length != historyBets.length) {
+              transaction.update(userRef, {
+                'historyBets': cleanedHistory,
+                'updatedAt': FieldValue.serverTimestamp(),
+                'lastHistoryCleanup': FieldValue.serverTimestamp(),
+              });
+              
+              final removedCount = historyBets.length - cleanedHistory.length;
+              print('$removedCount paris supprimés nettoyés de l\'historique');
+            }
+          }
+        }
+      });
+    } catch (e) {
+      print('Erreur cleanupDeletedBetsFromHistory: $e');
     }
   }
 

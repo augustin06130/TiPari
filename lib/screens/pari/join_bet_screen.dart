@@ -35,7 +35,7 @@ class _JoinBetScreenState extends State<JoinBetScreen> {
     }
   }
 
-  // NOUVELLE MÉTHODE : Parser le QR code pour extraire l'ID du pari
+  // Parser le QR code pour extraire l'ID du pari
   String? _parseBetIdFromQrCode(String qrData) {
     try {
       print('QR Code scanné: $qrData'); // Debug
@@ -56,7 +56,7 @@ class _JoinBetScreenState extends State<JoinBetScreen> {
     }
   }
 
-  // NOUVELLE MÉTHODE : Déterminer si on doit chercher par ID ou par code
+  // Déterminer si on doit chercher par ID ou par code
   Future<String?> _findBetId(String input) async {
     try {
       String searchValue = input.trim();
@@ -76,7 +76,7 @@ class _JoinBetScreenState extends State<JoinBetScreen> {
     }
   }
 
-  // NOUVELLE MÉTHODE : Chercher un pari par son code
+  // Chercher un pari par son code
   Future<String?> _findBetByCode(String code) async {
     try {
       return await _betService.findBetIdByJoinCode(code);
@@ -132,11 +132,11 @@ class _JoinBetScreenState extends State<JoinBetScreen> {
 
       _showSnackBar('Pari rejoint avec succès !');
 
-      // Navigation vers l'écran des mises du pari
+      // Navigation vers l'écran de résumé du pari
       if (mounted) {
         Navigator.pushReplacementNamed(
           context,
-          '/pari_screen',
+          '/bet_summary',
           arguments: {'betId': betId},
         );
       }
@@ -266,16 +266,19 @@ class _JoinBetScreenState extends State<JoinBetScreen> {
               ),
             ),
 
-            // Contenu principal
+            // Contenu principal avec SingleChildScrollView pour éviter l'overflow
             Expanded(
-              child: Container(
-                margin: const EdgeInsets.all(16),
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF1F2937), // gray-800
-                  borderRadius: BorderRadius.circular(16),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(16),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF1F2937), // gray-800
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: isScanning ? _buildScannerView() : _buildMainContent(),
                 ),
-                child: isScanning ? _buildScannerView() : _buildMainContent(),
               ),
             ),
           ],
@@ -286,6 +289,7 @@ class _JoinBetScreenState extends State<JoinBetScreen> {
 
   Widget _buildMainContent() {
     return Column(
+      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         // Titre "rejoindre un pari"
@@ -312,7 +316,7 @@ class _JoinBetScreenState extends State<JoinBetScreen> {
         // Section Saisie manuelle du code
         _buildManualCodeSection(),
         
-        const Spacer(),
+        const SizedBox(height: 48),
         
         // Bouton suivant
         _buildNextButton(),
@@ -501,89 +505,104 @@ class _JoinBetScreenState extends State<JoinBetScreen> {
   }
 
   Widget _buildScannerView() {
-    return Column(
-      children: [
-        // Titre du scanner
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            const Text(
-              'Scanner le QR code',
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w600,
-                color: Colors.white,
-              ),
-            ),
-            IconButton(
-              onPressed: _stopScanning,
-              icon: const Icon(
-                Icons.close,
-                color: Colors.white,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 16),
-        
-        // Zone de scan
-        Expanded(
-          child: Container(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: const Color(0xFF10B981),
-                width: 2,
-              ),
-            ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(10),
-              child: QRView(
-                key: qrKey,
-                onQRViewCreated: _onQRViewCreated,
-                overlay: QrScannerOverlayShape(
-                  borderColor: const Color(0xFF10B981),
-                  borderRadius: 10,
-                  borderLength: 30,
-                  borderWidth: 5,
-                  cutOutSize: 250,
-                ),
-                onPermissionSet: (ctrl, p) => _onPermissionSet(context, ctrl, p),
-              ),
-            ),
-          ),
-        ),
-        
-        const SizedBox(height: 16),
-        
-        // Instructions
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: const Color(0xFF065F46), // green-800
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Row(
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        minHeight: MediaQuery.of(context).size.height * 0.6,
+        maxHeight: MediaQuery.of(context).size.height * 0.8,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // Titre du scanner
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Icon(
-                Icons.info_outline,
-                color: Color(0xFF10B981),
-                size: 20,
+              const Text(
+                'Scanner le QR code',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.white,
+                ),
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  'Positionnez le QR code dans le cadre pour le scanner automatiquement',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 14,
-                  ),
+              IconButton(
+                onPressed: _stopScanning,
+                icon: const Icon(
+                  Icons.close,
+                  color: Colors.white,
                 ),
               ),
             ],
           ),
-        ),
-      ],
+          const SizedBox(height: 16),
+          
+          // Zone de scan avec hauteur contrainte
+          Flexible(
+            child: Container(
+              width: double.infinity,
+              constraints: const BoxConstraints(
+                minHeight: 250,
+                maxHeight: 400,
+              ),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: const Color(0xFF10B981),
+                  width: 2,
+                ),
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: QRView(
+                  key: qrKey,
+                  onQRViewCreated: _onQRViewCreated,
+                  overlay: QrScannerOverlayShape(
+                    borderColor: const Color(0xFF10B981),
+                    borderRadius: 10,
+                    borderLength: 30,
+                    borderWidth: 5,
+                    cutOutSize: 200,
+                  ),
+                  onPermissionSet: (ctrl, p) => _onPermissionSet(context, ctrl, p),
+                ),
+              ),
+            ),
+          ),
+          
+          const SizedBox(height: 16),
+          
+          // Instructions
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: const Color(0xFF065F46), // green-800
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.info_outline,
+                  color: Color(0xFF10B981),
+                  size: 20,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    'Positionnez le QR code dans le cadre pour le scanner automatiquement',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 14,
+                    ),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 

@@ -204,6 +204,96 @@ class BetService {
     }
   }
 
+  Future<Map<String, String>> getUserNamesByUidsOptimized(List<String> uids) async {
+    Map<String, String> userNames = {};
+    
+    try {
+      if (uids.isEmpty) {
+        return userNames;
+      }
+      
+      print('Récupération des noms pour les UIDs: $uids'); // Debug
+
+      // Récupérer tous les documents en parallèle
+      List<Future<DocumentSnapshot>> futures = uids.map((uid) => 
+        _firestore.collection('users').doc(uid).get()
+      ).toList();
+      
+      List<DocumentSnapshot> docs = await Future.wait(futures);
+      
+      // Traiter tous les résultats
+      for (int i = 0; i < docs.length; i++) {
+        final doc = docs[i];
+        final uid = uids[i];
+        
+        if (doc.exists) {
+          final userData = doc.data() as Map<String, dynamic>;
+          
+          // Essayer plusieurs champs pour le nom avec une priorité
+          String userName = userData['displayName'] ?? 
+                          userData['name'] ?? 
+                          userData['userName'] ?? 
+                          userData['email']?.toString().split('@')[0] ??
+                          'Utilisateur';
+          
+          userNames[uid] = userName;
+          print('Nom trouvé pour $uid: $userName'); // Debug
+        } else {
+          userNames[uid] = 'Utilisateur';
+          print('Document non trouvé pour $uid, nom par défaut utilisé'); // Debug
+        }
+      }
+      
+      print('Tous les noms récupérés: $userNames'); // Debug
+      return userNames;
+    } catch (e) {
+      print('Erreur getUserNamesByUidsOptimized: $e'); // Debug
+      
+      // En cas d'erreur, essayer la méthode de fallback une par une
+      for (String uid in uids) {
+        if (!userNames.containsKey(uid)) {
+          try {
+            final fallbackName = await getUserNameByUidRobust(uid);
+            userNames[uid] = fallbackName;
+          } catch (fallbackError) {
+            print('Erreur fallback pour $uid: $fallbackError');
+            userNames[uid] = 'Utilisateur';
+          }
+        }
+      }
+      return userNames;
+    }
+  }
+
+  // MÉTHODE DE FALLBACK - Version plus robuste de la méthode originale
+  Future<String> getUserNameByUidRobust(String uid) async {
+    try {
+      print('Récupération du nom pour UID: $uid'); // Debug
+      
+      final userDoc = await _firestore.collection('users').doc(uid).get();
+      
+      if (userDoc.exists) {
+        final userData = userDoc.data() as Map<String, dynamic>;
+        
+        // Essayer plusieurs champs possibles pour le nom
+        String userName = userData['name'] ?? 
+                        userData['displayName'] ?? 
+                        userData['userName'] ?? 
+                        userData['email']?.split('@')[0] ?? 
+                        'Utilisateur';
+        
+        print('Nom trouvé pour $uid: $userName'); // Debug
+        return userName;
+      } else {
+        print('Document utilisateur non trouvé pour UID: $uid'); // Debug
+        return 'Utilisateur';
+      }
+    } catch (e) {
+      print('Erreur getUserNameByUidRobust pour $uid: $e'); // Debug
+      return 'Utilisateur';
+    }
+  }
+
   // Rejoindre un pari
   Future<void> joinBet(String betId) async {
     try {
@@ -240,19 +330,103 @@ class BetService {
         // Ajouter l'utilisateur aux participants
         participants.add(currentUser!.uid);
         
+        // Récupérer le nom de l'utilisateur actuel
+        String userName = currentUser!.displayName ?? 'Utilisateur';
+        
+        // Récupérer les noms existants
+        Map<String, dynamic> participantNames = {};
+        if (betData['participantNames'] != null) {
+          participantNames = Map<String, dynamic>.from(betData['participantNames']);
+        }
+        
+        // Ajouter le nom du nouvel utilisateur
+        participantNames[currentUser!.uid] = userName;
+        
         transaction.update(betRef, {
           'participants': participants,
           'totalParticipants': participants.length,
+          'participantNames': participantNames, // Stocker tous les noms
           'updatedAt': FieldValue.serverTimestamp(),
         });
 
-        print('Utilisateur ajouté aux participants'); // Debug
+        print('Utilisateur ${currentUser!.uid} ($userName) ajouté aux participants'); // Debug
       });
+
+      // Après la transaction, s'assurer que les noms sont à jour
+      await ensureParticipantNamesUpdated(betId);
 
       print('Participation au pari réussie'); // Debug
     } catch (e) {
       print('Erreur joinBet: $e'); // Debug
       throw Exception('Erreur lors de la participation au pari: $e');
+    }
+  }
+
+  // AJOUTEZ aussi cette méthode utilitaire dans BetService pour forcer la mise à jour des noms :
+
+  Future<void> forceUpdateParticipantNames(String betId) async {
+    try {
+      final betDoc = await _firestore.collection('bets').doc(betId).get();
+      
+      if (!betDoc.exists) return;
+      
+      final betData = betDoc.data() as Map<String, dynamic>;
+      final participants = List<String>.from(betData['participants'] ?? []);
+      final creatorUid = betData['creatorUid'];
+      
+      // Récupérer tous les UIDs (créateur + participants)
+      Set<String> allUserIds = {};
+      if (creatorUid != null) allUserIds.add(creatorUid);
+      allUserIds.addAll(participants);
+      
+      // Récupérer les noms via notre méthode optimisée
+      final userNames = await getUserNamesByUidsOptimized(allUserIds.toList());
+      
+      // Mettre à jour le document du pari
+      await _firestore.collection('bets').doc(betId).update({
+        'participantNames': userNames,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      
+      print('Noms des participants forcés pour le pari $betId: $userNames'); // Debug
+    } catch (e) {
+      print('Erreur lors de la mise à jour forcée des noms: $e'); // Debug
+    }
+  }
+
+  // MÉTHODE UTILITAIRE pour s'assurer que les noms des participants sont à jour
+  Future<void> ensureParticipantNamesUpdated(String betId) async {
+    try {
+      final betDoc = await _firestore.collection('bets').doc(betId).get();
+      
+      if (!betDoc.exists) return;
+      
+      final betData = betDoc.data() as Map<String, dynamic>;
+      final participants = List<String>.from(betData['participants'] ?? []);
+      final creatorUid = betData['creatorUid'];
+      
+      // Récupérer tous les UIDs
+      Set<String> allUserIds = {};
+      if (creatorUid != null) allUserIds.add(creatorUid);
+      allUserIds.addAll(participants);
+      
+      // Récupérer les noms
+      final userNames = await getUserNamesByUidsOptimized(allUserIds.toList());
+      
+      // Mettre à jour le document du pari avec les noms
+      Map<String, String> participantNames = {};
+      userNames.forEach((uid, name) {
+        participantNames[uid] = name;
+      });
+      
+      await _firestore.collection('bets').doc(betId).update({
+        'participantNames': participantNames,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      
+      print('Noms des participants mis à jour dans le pari'); // Debug
+    } catch (e) {
+      print('Erreur lors de la mise à jour des noms: $e'); // Debug
     }
   }
 
@@ -1031,6 +1205,177 @@ class BetService {
     }
   }
 
+  // Ajoutez ces méthodes dans votre BetService pour améliorer la synchronisation
+
+  // NOUVELLE MÉTHODE: Obtenir les données complètes d'un pari avec gestion d'erreur
+  Future<Map<String, dynamic>?> getBetDataSafe(String betId) async {
+    try {
+      final betDoc = await _firestore.collection('bets').doc(betId).get();
+      if (betDoc.exists) {
+        return betDoc.data() as Map<String, dynamic>;
+      }
+      return null;
+    } catch (e) {
+      print('Erreur getBetDataSafe pour $betId: $e');
+      return null;
+    }
+  }
+
+  // NOUVELLE MÉTHODE: Vérifier les changements de statut pour plusieurs paris
+  Future<Map<String, String>> checkBetStatusChanges(List<String> betIds) async {
+    Map<String, String> statusMap = {};
+    
+    try {
+      // Récupérer tous les paris en parallèle
+      List<Future<DocumentSnapshot>> futures = betIds.map((betId) => 
+        _firestore.collection('bets').doc(betId).get()
+      ).toList();
+      
+      List<DocumentSnapshot> docs = await Future.wait(futures);
+      
+      for (int i = 0; i < docs.length; i++) {
+        final doc = docs[i];
+        final betId = betIds[i];
+        
+        if (doc.exists) {
+          final data = doc.data() as Map<String, dynamic>;
+          statusMap[betId] = data['status'] ?? 'active';
+        } else {
+          statusMap[betId] = 'deleted'; // Le pari n'existe plus
+        }
+      }
+      
+      return statusMap;
+    } catch (e) {
+      print('Erreur checkBetStatusChanges: $e');
+      return statusMap;
+    }
+  }
+
+  // NOUVELLE MÉTHODE: Obtenir les paris avec leurs métadonnées complètes
+  Future<List<Map<String, dynamic>>> getUserParticipatedBetsWithMetadata(String uid) async {
+    try {
+      final userBets = await getUserParticipatedBets(uid);
+      List<Map<String, dynamic>> betsWithMetadata = [];
+      
+      for (var betDoc in userBets) {
+        final betData = betDoc.data() as Map<String, dynamic>;
+        final isCreator = betData['creatorUid'] == uid;
+        
+        // Ajouter les métadonnées
+        final betWithMetadata = Map<String, dynamic>.from(betData);
+        betWithMetadata['betId'] = betDoc.id;
+        betWithMetadata['role'] = isCreator ? 'creator' : 'participant';
+        betWithMetadata['isCreator'] = isCreator;
+        
+        betsWithMetadata.add(betWithMetadata);
+      }
+      
+      return betsWithMetadata;
+    } catch (e) {
+      print('Erreur getUserParticipatedBetsWithMetadata: $e');
+      return [];
+    }
+  }
+
+  // NOUVELLE MÉTHODE: Synchroniser les noms des participants pour un pari
+  Future<void> syncParticipantNames(String betId) async {
+    try {
+      await ensureParticipantNamesUpdated(betId);
+      print('Noms des participants synchronisés pour le pari $betId');
+    } catch (e) {
+      print('Erreur lors de la synchronisation des noms pour $betId: $e');
+    }
+  }
+
+  // NOUVELLE MÉTHODE: Mettre à jour un pari avec notification aux participants
+  Future<void> updateBetWithSync(String betId, Map<String, dynamic> updates) async {
+    try {
+      if (currentUser == null) {
+        throw Exception('Utilisateur non connecté');
+      }
+
+      // Mettre à jour le pari
+      await updateBet(betId, updates);
+      
+      // Synchroniser les noms des participants
+      await syncParticipantNames(betId);
+      
+      print('Pari $betId mis à jour et synchronisé');
+    } catch (e) {
+      throw Exception('Erreur lors de la mise à jour synchronisée: $e');
+    }
+  }
+
+  // NOUVELLE MÉTHODE: Rejoindre un pari avec synchronisation automatique
+  Future<void> joinBetWithSync(String betId) async {
+    try {
+      if (currentUser == null) {
+        throw Exception('Utilisateur non connecté');
+      }
+
+      // Rejoindre le pari
+      await joinBet(betId);
+      
+      // Synchroniser les noms des participants
+      await syncParticipantNames(betId);
+      
+      print('Pari $betId rejoint et synchronisé');
+    } catch (e) {
+      throw Exception('Erreur lors de la participation synchronisée: $e');
+    }
+  }
+
+  // NOUVELLE MÉTHODE: Obtenir les statistiques en temps réel d'un utilisateur
+  Future<Map<String, int>> getUserRealTimeStats(String uid) async {
+    try {
+      final userBets = await getUserParticipatedBets(uid);
+      
+      int active = 0;
+      int ongoing = 0;
+      int completed = 0;
+      int cancelled = 0;
+      
+      for (var betDoc in userBets) {
+        final betData = betDoc.data() as Map<String, dynamic>;
+        final status = betData['status'] ?? 'active';
+        
+        switch (status) {
+          case 'active':
+            active++;
+            break;
+          case 'ongoing':
+            ongoing++;
+            break;
+          case 'completed':
+          case 'closed':
+            completed++;
+            break;
+          case 'cancelled':
+            cancelled++;
+            break;
+        }
+      }
+      
+      return {
+        'total': userBets.length,
+        'active': active,
+        'ongoing': ongoing,
+        'completed': completed,
+        'cancelled': cancelled,
+      };
+    } catch (e) {
+      print('Erreur getUserRealTimeStats: $e');
+      return {
+        'total': 0,
+        'active': 0,
+        'ongoing': 0,
+        'completed': 0,
+        'cancelled': 0,
+      };
+    }
+  }
+
   // Obtenir le code de jointure d'un pari
   Future<String> getBetJoinCode(String betId) async {
     try {
@@ -1044,3 +1389,5 @@ class BetService {
     }
   }
 }
+
+
