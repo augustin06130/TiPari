@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/services.dart';
 import 'package:pie_chart/pie_chart.dart';
 import 'dart:async';
 import '../services/auth_service.dart';
@@ -17,7 +18,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   final AuthService _authService = AuthService();
   final BetService _betService = BetService();
   
-  // Variables pour les statistiques (maintenant synchronisées avec Firebase)
+  // Variables pour les statistiques
   int totalBets = 0;
   int activeBets = 0;
   int ongoingBets = 0;
@@ -26,7 +27,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   bool isLoadingStats = true;
   String? statsErrorMessage;
 
-  // Variables pour l'historique (maintenant complètement synchronisées)
+  // Variables pour l'historique
   List<Map<String, dynamic>> userBetHistory = [];
   bool isLoadingHistory = true;
   String? historyErrorMessage;
@@ -142,7 +143,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
-  // NOUVELLE MÉTHODE: Vérifier et synchroniser si nécessaire
+  // Vérifier et synchroniser si nécessaire
   Future<void> _checkAndSyncIfNeeded(String uid) async {
     try {
       // Vérifier si une synchronisation est nécessaire (toutes les 5 minutes)
@@ -167,7 +168,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
-  // MÉTHODE AMÉLIORÉE: Charger l'historique synchronisé
+  // Charger l'historique synchronisé
   Future<void> _loadSynchronizedHistory(String uid) async {
     try {
       print('📚 Chargement de l\'historique synchronisé...');
@@ -194,7 +195,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
-  // MÉTHODE AMÉLIORÉE: Calculer les statistiques en temps réel depuis Firebase
+  // Calculer les statistiques en temps réel depuis Firebase
   Future<void> _calculateRealTimeStats(String uid) async {
     try {
       print('📊 Calcul des statistiques en temps réel...');
@@ -272,7 +273,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
-  // MÉTHODE AMÉLIORÉE: Actualisation manuelle avec synchronisation complète
+  // Actualisation manuelle avec synchronisation complète
   Future<void> _forceRefresh() async {
     print('🔄 Actualisation manuelle forcée...');
     
@@ -297,7 +298,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _silentRefresh();
   }
 
-  // MÉTHODE AMÉLIORÉE: DataMap pour le graphique en secteurs
+  // DataMap pour le graphique en secteurs
   Map<String, double> get dataMap {
     if (totalBets == 0) {
       return {'Aucun pari': 1.0};
@@ -312,14 +313,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     return map;
   }
 
-  // MÉTHODE AMÉLIORÉE: Couleurs pour le graphique
+  // Couleurs pour le graphique
   List<Color> get colorList {
     if (totalBets == 0) {
       return [Colors.grey];
     }
     
     List<Color> colors = [];
-    if (activeBets > 0) colors.add(Colors.blue);
+    if (activeBets > 0) colors.add(const Color(0xFF10B981));
     if (ongoingBets > 0) colors.add(Colors.orange);
     if (completedBets > 0) colors.add(const Color(0xFF00FFAA));
     if (cancelledBets > 0) colors.add(Colors.red);
@@ -327,37 +328,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     return colors;
   }
 
-  // MÉTHODE AMÉLIORÉE: Texte de ratio
-  String get ratioText {
-    if (totalBets == 0) {
-      return 'Aucun pari';
-    }
-    final activeTotal = activeBets + ongoingBets;
-    return '$activeTotal en cours / $completedBets terminés';
-  }
-
-  // Navigation avec callback de retour et ajout à l'historique
-  void _navigateToBetScreen(String betId, String status) {
-    if (status == 'completed' || status == 'closed') {
-      Navigator.pushNamed(
-        context, 
-        '/bet_balance',
-        arguments: {'betId': betId},
-      ).then((_) {
-        _onReturnFromScreen();
-      });
-    } else {
-      Navigator.pushNamed(
-        context, 
-        '/bet_summary',
-        arguments: {'betId': betId},
-      ).then((_) {
-        _onReturnFromScreen();
-      });
-    }
-  }
-
-  // MÉTHODE AMÉLIORÉE: Rejoindre un pari avec synchronisation automatique
+  // Rejoindre un pari avec synchronisation automatique
   void _navigateToJoinBet() {
     Navigator.pushNamed(context, '/join_bet').then((result) async {
       // Si un pari a été rejoint avec succès
@@ -390,7 +361,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     });
   }
 
-  // MÉTHODE AMÉLIORÉE: Créer un pari avec ajout automatique à l'historique
+  // Créer un pari avec ajout automatique à l'historique
   void _navigateToCreateBet() {
     Navigator.pushNamed(context, '/build_pari').then((result) async {
       // Si un pari a été créé avec succès
@@ -411,7 +382,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               'status': betData['status'] ?? 'active',
               'joinCode': betData['joinCode'] ?? '',
               'creatorUid': betData['creatorUid'],
-              'role': 'creator', // Marquer comme créateur
+              'isCreator': true,
             });
           }
         } catch (e) {
@@ -458,69 +429,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   // Header avec indicateur de mise à jour
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              name,
-                              style: const TextStyle(
-                                fontSize: 24,
-                                color: Colors.white,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                            if (_lastUpdate != null)
-                              Text(
-                                _lastUpdateText,
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: Colors.white54,
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                      Row(
-                        children: [
-                          Container(
-                            width: 8,
-                            height: 8,
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF00FFAA),
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                          const SizedBox(width: 4),
-                          const Text(
-                            'Sync',
-                            style: TextStyle(
-                              color: Color(0xFF00FFAA),
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          IconButton(
-                            icon: const Icon(Icons.refresh, color: Colors.white70, size: 24),
-                            onPressed: _forceRefresh,
-                            tooltip: 'Synchroniser maintenant',
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.account_circle, color: Colors.white, size: 32),
-                            onPressed: () {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(content: Text('Profil à implémenter')),
-                              );
-                            },
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
+                  _buildHeader(user, name),
                   
                   // Email utilisateur
                   Text(
@@ -535,65 +444,23 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   // Catégories
                   _buildSectionTitle('Catégories'),
                   const SizedBox(height: 12),
-                  GridView.count(
-                    crossAxisCount: 2,
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    crossAxisSpacing: 12,
-                    mainAxisSpacing: 12,
-                    children: [
-                      _buildCategoryTile('Sport', Icons.sports, const Color(0xFF00FFAA)),
-                      _buildCategoryTile('Cinéma', Icons.movie, const Color(0xFF1E2A3C)),
-                      _buildCategoryTile('Événements', Icons.cake, const Color(0xFF00FFAA)),
-                      _buildCategoryTile('Culture', Icons.menu_book, const Color(0xFF1E2A3C)),
-                    ],
-                  ),
+                  _buildCategoriesGrid(),
                   const SizedBox(height: 24),
 
-                  // Actions avec callback de retour et synchronisation
+                  // Actions
                   _buildSectionTitle('Actions'),
                   const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: ElevatedButton(
-                          onPressed: _navigateToCreateBet,
-                          style: _actionButtonStyle(),
-                          child: const Text('Créer un pari'),
-                        ),
-                      ),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: ElevatedButton(
-                          onPressed: _navigateToJoinBet,
-                          style: _actionButtonStyle(),
-                          child: const Text('Rejoindre un pari'),
-                        ),
-                      ),
-                    ],
-                  ),
+                  _buildActionButtons(),
                   const SizedBox(height: 24),
 
-                  // Statistiques avec données synchronisées Firebase
+                  // Statistiques
                   _buildStatisticsSection(),
 
-                  // Historique des paris synchronisé
+                  // Historique des paris
                   _buildHistorySection(),
 
                   // Déconnexion
-                  Center(
-                    child: ElevatedButton.icon(
-                      onPressed: () => _showLogoutDialog(context),
-                      icon: const Icon(Icons.logout),
-                      label: const Text('Se déconnecter'),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.red,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 24),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                      ),
-                    ),
-                  ),
+                  _buildLogoutButton(),
                   const SizedBox(height: 32),
                 ],
               ),
@@ -604,6 +471,114 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
+  // Widget Header optimisé
+  Widget _buildHeader(User? user, String name) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                name,
+                style: const TextStyle(
+                  fontSize: 24,
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              if (_lastUpdate != null)
+                Text(
+                  _lastUpdateText,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: Colors.white54,
+                  ),
+                ),
+            ],
+          ),
+        ),
+        Row(
+          children: [
+            Container(
+              width: 8,
+              height: 8,
+              decoration: const BoxDecoration(
+                color: Color(0xFF00FFAA),
+                shape: BoxShape.circle,
+              ),
+            ),
+            const SizedBox(width: 4),
+            const Text(
+              'Sync',
+              style: TextStyle(
+                color: Color(0xFF00FFAA),
+                fontSize: 10,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(width: 8),
+            IconButton(
+              icon: const Icon(Icons.refresh, color: Colors.white70, size: 24),
+              onPressed: _forceRefresh,
+              tooltip: 'Synchroniser maintenant',
+            ),
+            IconButton(
+              icon: const Icon(Icons.account_circle, color: Colors.white, size: 32),
+              onPressed: () {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Profil à implémenter')),
+                );
+              },
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  // Widget Grille de catégories
+  Widget _buildCategoriesGrid() {
+    return GridView.count(
+      crossAxisCount: 2,
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      crossAxisSpacing: 12,
+      mainAxisSpacing: 12,
+      children: [
+        _buildCategoryTile('Sport', Icons.sports, const Color(0xFF00FFAA)),
+        _buildCategoryTile('Cinéma', Icons.movie, const Color(0xFF1E2A3C)),
+        _buildCategoryTile('Événements', Icons.cake, const Color(0xFF00FFAA)),
+        _buildCategoryTile('Culture', Icons.menu_book, const Color(0xFF1E2A3C)),
+      ],
+    );
+  }
+
+  // Widget Boutons d'action
+  Widget _buildActionButtons() {
+    return Row(
+      children: [
+        Expanded(
+          child: ElevatedButton(
+            onPressed: _navigateToCreateBet,
+            style: _actionButtonStyle(),
+            child: const Text('Créer un pari'),
+          ),
+        ),
+        const SizedBox(width: 16),
+        Expanded(
+          child: ElevatedButton(
+            onPressed: _navigateToJoinBet,
+            style: _actionButtonStyle(),
+            child: const Text('Rejoindre un pari'),
+          ),
+        ),
+      ],
+    );
+  }
+
+  // Widget Section Statistiques optimisé
   Widget _buildStatisticsSection() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -611,35 +586,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            _buildSectionTitle('Statistiques Firebase'),
-            if (!isLoadingStats && statsErrorMessage == null)
-              Row(
-                children: [
-                  Container(
-                    width: 6,
-                    height: 6,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF00FFAA),
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  const Text(
-                    'Live',
-                    style: TextStyle(
-                      color: Color(0xFF00FFAA),
-                      fontSize: 10,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  IconButton(
-                    icon: const Icon(Icons.refresh, color: Colors.white70),
-                    onPressed: _forceRefresh,
-                    tooltip: 'Actualiser maintenant',
-                  ),
-                ],
-              ),
+            _buildSectionTitle('Statistiques'),
           ],
         ),
         const SizedBox(height: 12),
@@ -649,181 +596,127 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             color: const Color(0xFF1E2A3C),
             borderRadius: BorderRadius.circular(16),
           ),
-          child: isLoadingStats
-              ? const Center(
-                  child: Padding(
-                    padding: EdgeInsets.all(32.0),
-                    child: CircularProgressIndicator(
-                      color: Color(0xFF00FFAA),
-                    ),
-                  ),
-                )
-              : statsErrorMessage != null
-                  ? Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(32.0),
-                        child: Column(
-                          children: [
-                            const Icon(
-                              Icons.error_outline,
-                              color: Colors.red,
-                              size: 48,
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              statsErrorMessage!,
-                              style: const TextStyle(color: Colors.white70),
-                              textAlign: TextAlign.center,
-                            ),
-                            const SizedBox(height: 16),
-                            ElevatedButton(
-                              onPressed: _forceRefresh,
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: const Color(0xFF00FFAA),
-                                foregroundColor: Colors.black,
-                              ),
-                              child: const Text('Réessayer'),
-                            ),
-                          ],
-                        ),
-                      ),
-                    )
-                  : totalBets == 0
-                      ? Center(
-                          child: Padding(
-                            padding: const EdgeInsets.all(32.0),
-                            child: Column(
-                              children: [
-                                const Icon(
-                                  Icons.bar_chart,
-                                  color: Colors.white70,
-                                  size: 48,
-                                ),
-                                const SizedBox(height: 16),
-                                const Text(
-                                  'Pas encore de données disponibles',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                  textAlign: TextAlign.center,
-                                ),
-                                const SizedBox(height: 8),
-                                const Text(
-                                  'Créez votre premier pari pour voir vos statistiques apparaître ici !',
-                                  style: TextStyle(
-                                    color: Colors.white70,
-                                    fontSize: 14,
-                                  ),
-                                  textAlign: TextAlign.center,
-                                ),
-                                const SizedBox(height: 20),
-                                ElevatedButton(
-                                  onPressed: _navigateToCreateBet,
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: const Color(0xFF00FFAA),
-                                    foregroundColor: Colors.black,
-                                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                                  ),
-                                  child: const Text('Créer mon premier pari'),
-                                ),
-                              ],
-                            ),
-                          ),
-                        )
-                  : Column(
-                      children: [
-                        // Graphique en secteurs
-                        PieChart(
-                          dataMap: dataMap,
-                          animationDuration: const Duration(milliseconds: 800),
-                          chartType: ChartType.disc,
-                          colorList: colorList,
-                          chartRadius: MediaQuery.of(context).size.width / 3.5,
-                          legendOptions: const LegendOptions(
-                            legendPosition: LegendPosition.bottom,
-                            legendTextStyle: TextStyle(color: Colors.white70),
-                          ),
-                          chartValuesOptions: const ChartValuesOptions(
-                            showChartValuesInPercentage: true,
-                            showChartValues: true,
-                            chartValueStyle: TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        
-                        // Statistiques principales
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceAround,
-                          children: [
-                            Column(
-                              children: [
-                                const Text(
-                                  'Total de paris',
-                                  style: TextStyle(
-                                    color: Colors.white70,
-                                    fontSize: 12,
-                                  ),
-                                ),
-                                Text(
-                                  '$totalBets',
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            Column(
-                              children: [
-                                const Text(
-                                  'Actifs + En cours',
-                                  style: TextStyle(
-                                    color: Colors.white70,
-                                    fontSize: 12,
-                                  ),
-                                ),
-                                Text(
-                                  '${activeBets + ongoingBets}',
-                                  style: const TextStyle(
-                                    color: Colors.orange,
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                        
-                        // Détails supplémentaires
-                        if (totalBets > 0) ...[
-                          const SizedBox(height: 12),
-                          const Divider(color: Colors.white24),
-                          const SizedBox(height: 8),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceAround,
-                            children: [
-                              _buildStatItem('Actifs', activeBets, Colors.blue),
-                              _buildStatItem('En cours', ongoingBets, Colors.orange),
-                              _buildStatItem('Terminés', completedBets, const Color(0xFF00FFAA)),
-                              _buildStatItem('Annulés', cancelledBets, Colors.red),
-                            ],
-                          ),
-                        ],
-                      ],
-                    ),
+          child: _buildStatisticsContent(),
         ),
         const SizedBox(height: 24),
       ],
     );
   }
 
+  // Contenu des statistiques
+  Widget _buildStatisticsContent() {
+    if (isLoadingStats) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(32.0),
+          child: CircularProgressIndicator(
+            color: Color(0xFF00FFAA),
+          ),
+        ),
+      );
+    }
+    
+    if (statsErrorMessage != null) {
+      return _buildErrorWidget(statsErrorMessage!, _forceRefresh);
+    }
+    
+    if (totalBets == 0) {
+      return _buildEmptyStatsWidget();
+    }
+    
+    return _buildStatsChart();
+  }
+
+  // Widget graphique des statistiques
+  Widget _buildStatsChart() {
+    return Column(
+      children: [
+        PieChart(
+          dataMap: dataMap,
+          animationDuration: const Duration(milliseconds: 800),
+          chartType: ChartType.disc,
+          colorList: colorList,
+          chartRadius: MediaQuery.of(context).size.width / 3.5,
+          legendOptions: const LegendOptions(
+            legendPosition: LegendPosition.bottom,
+            legendTextStyle: TextStyle(color: Colors.white70),
+          ),
+          chartValuesOptions: const ChartValuesOptions(
+            showChartValuesInPercentage: true,
+            showChartValues: true,
+            chartValueStyle: TextStyle(
+              color: Color.fromARGB(255, 0, 0, 0),
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        
+        // Statistiques principales
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceAround,
+          children: [
+            Column(
+              children: [
+                const Text(
+                  'Total de paris',
+                  style: TextStyle(
+                    color: Colors.white70,
+                    fontSize: 12,
+                  ),
+                ),
+                Text(
+                  '$totalBets',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
+            ),
+            Column(
+              children: [
+                const Text(
+                  'Actifs + En cours',
+                  style: TextStyle(
+                    color: Colors.white70,
+                    fontSize: 12,
+                  ),
+                ),
+                Text(
+                  '${activeBets + ongoingBets}',
+                  style: const TextStyle(
+                    color: Colors.orange,
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+        
+        // Détails supplémentaires
+        if (totalBets > 0) ...[
+          const SizedBox(height: 12),
+          const Divider(color: Colors.white24),
+          const SizedBox(height: 8),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceAround,
+            children: [
+              _buildStatItem('Actifs', activeBets, const Color(0xFF10B981)),
+              _buildStatItem('En cours', ongoingBets, Colors.orange),
+              _buildStatItem('Terminés', completedBets, const Color(0xFF00FFAA)),
+              _buildStatItem('Annulés', cancelledBets, Colors.red),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+
+  // Widget Section Historique optimisé
   Widget _buildHistorySection() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -831,14 +724,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            _buildSectionTitle('Historique synchronisé'),
+            _buildSectionTitle('Historique des paris'),
             if (!isLoadingHistory && historyErrorMessage == null)
               Row(
                 children: [
                   Container(
                     width: 6,
                     height: 6,
-                    decoration: BoxDecoration(
+                    decoration: const BoxDecoration(
                       color: Colors.green,
                       shape: BoxShape.circle,
                     ),
@@ -854,573 +747,570 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   ),
                 ],
               ),
-          ],
+        ],
+      ),
+      const SizedBox(height: 12),
+      Container(
+        decoration: BoxDecoration(
+          color: const Color(0xFF1E2A3C),
+          borderRadius: BorderRadius.circular(16),
         ),
-        const SizedBox(height: 12),
-        Container(
-          decoration: BoxDecoration(
-            color: const Color(0xFF1E2A3C),
-            borderRadius: BorderRadius.circular(16),
+        child: _buildHistoryContent(),
+      ),
+      const SizedBox(height: 24),
+    ],
+    );
+  }
+
+  // Contenu de l'historique
+  Widget _buildHistoryContent() {
+    if (isLoadingHistory) {
+      return const Padding(
+        padding: EdgeInsets.all(32.0),
+        child: Center(
+          child: CircularProgressIndicator(
+            color: Color(0xFF00FFAA),
           ),
-          child: isLoadingHistory
-              ? const Padding(
-                  padding: EdgeInsets.all(32.0),
-                  child: Center(
-                    child: CircularProgressIndicator(
-                      color: Color(0xFF00FFAA),
-                    ),
-                  ),
-                )
-              : historyErrorMessage != null
-                  ? Padding(
-                      padding: const EdgeInsets.all(32.0),
-                      child: Center(
-                        child: Column(
-                          children: [
-                            const Icon(
-                              Icons.error_outline,
-                              color: Colors.red,
-                              size: 48,
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              historyErrorMessage!,
-                              style: const TextStyle(color: Colors.white70),
-                              textAlign: TextAlign.center,
-                            ),
-                            const SizedBox(height: 16),
-                            ElevatedButton(
-                              onPressed: _forceRefresh,
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: const Color(0xFF00FFAA),
-                                foregroundColor: Colors.black,
-                              ),
-                              child: const Text('Réessayer'),
-                            ),
-                          ],
-                        ),
-                      ),
-                    )
-                  : userBetHistory.isEmpty
-                      ? Padding(
-                          padding: const EdgeInsets.all(32.0),
-                          child: Center(
-                            child: Column(
-                              children: [
-                                const Icon(
-                                  Icons.history_outlined,
-                                  color: Colors.white70,
-                                  size: 48,
-                                ),
-                                const SizedBox(height: 16),
-                                const Text(
-                                  'Pas encore d\'historique',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                  textAlign: TextAlign.center,
-                                ),
-                                const SizedBox(height: 8),
-                                const Text(
-                                  'Votre historique de paris apparaîtra ici automatiquement une fois que vous aurez créé et participé à des paris.',
-                                  style: TextStyle(
-                                    color: Colors.white70,
-                                    fontSize: 14,
-                                  ),
-                                  textAlign: TextAlign.center,
-                                ),
-                                const SizedBox(height: 20),
-                                ElevatedButton(
-                                  onPressed: _navigateToCreateBet,
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: const Color(0xFF00FFAA),
-                                    foregroundColor: Colors.black,
-                                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                                  ),
-                                  child: const Text('Créer mon premier pari'),
-                                ),
-                              ],
-                            ),
-                          ),
-                        )
-                      : Column(
-                          children: [
-                            // Trier par date de participation (plus récent en premier)
-                            Builder(
-                              builder: (context) {
-                                final sortedHistory = List<Map<String, dynamic>>.from(userBetHistory);
-                                sortedHistory.sort((a, b) {
-                                  final dateA = DateTime.tryParse(a['participatedAt'] ?? '') ?? DateTime.now();
-                                  final dateB = DateTime.tryParse(b['participatedAt'] ?? '') ?? DateTime.now();
-                                  return dateB.compareTo(dateA);
-                                });
-
-                                // Limiter à 5 paris récents pour l'affichage dans le home
-                                final displayBets = sortedHistory.take(5).toList();
-
-                                return ListView.builder(
-                                  shrinkWrap: true,
-                                  physics: const NeverScrollableScrollPhysics(),
-                                  itemCount: displayBets.length,
-                                  itemBuilder: (context, index) {
-                                    final betHistory = displayBets[index];
-                                    return _buildBetHistoryTile(betHistory);
-                                  },
-                                );
-                              },
-                            ),
-                            
-                            // Bouton "Voir tout l'historique" si il y a plus de 5 paris
-                            if (userBetHistory.length > 5)
-                              Padding(
-                                padding: const EdgeInsets.all(16.0),
-                                child: TextButton(
-                                  onPressed: () {
-                                    _showFullHistory(userBetHistory);
-                                  },
-                                  child: Text(
-                                    'Voir tout l\'historique (${userBetHistory.length} paris)',
-                                    style: const TextStyle(
-                                      color: Color(0xFF00FFAA),
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
         ),
-        const SizedBox(height: 24),
+      );
+    }
+    
+    if (historyErrorMessage != null) {
+      return _buildErrorWidget(historyErrorMessage!, _forceRefresh);
+    }
+    
+    if (userBetHistory.isEmpty) {
+      return _buildEmptyHistoryWidget();
+    }
+    
+    return _buildHistoryList();
+  }
+
+  // Liste de l'historique
+  Widget _buildHistoryList() {
+    // Trier par date de participation (plus récent en premier)
+    final sortedHistory = List<Map<String, dynamic>>.from(userBetHistory);
+    sortedHistory.sort((a, b) {
+      final dateA = DateTime.tryParse(a['participatedAt'] ?? '') ?? DateTime.now();
+      final dateB = DateTime.tryParse(b['participatedAt'] ?? '') ?? DateTime.now();
+      return dateB.compareTo(dateA);
+    });
+
+    // Limiter à 5 paris récents pour l'affichage dans le home
+    final displayBets = sortedHistory.take(5).toList();
+
+    return Column(
+      children: [
+        ListView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          itemCount: displayBets.length,
+          itemBuilder: (context, index) {
+            final betHistory = displayBets[index];
+            return _buildBetHistoryTileWithDelete(betHistory);
+          },
+        ),
+        
+        // Bouton "Voir tout l'historique" si il y a plus de 5 paris
+        if (userBetHistory.length > 5)
+          Padding(
+            padding: const EdgeInsets.all(16.0),
+            child: TextButton(
+              onPressed: () {
+                _showFullHistory(userBetHistory);
+              },
+              child: Text(
+                'Voir tout l\'historique (${userBetHistory.length} paris)',
+                style: const TextStyle(
+                  color: Color(0xFF00FFAA),
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
       ],
     );
   }
 
-  Widget _buildBetHistoryTile(Map<String, dynamic> betHistory) {
-    final String betId = betHistory['betId'] ?? '';
-    final String betName = betHistory['nom'] ?? 'Pari sans nom';
-    final String theme = betHistory['theme'] ?? 'Sans thème';
-    final String status = betHistory['status'] ?? 'active';
-    final String participatedAt = betHistory['participatedAt'] ?? '';
-    final bool isCreator = betHistory['isCreator'] ?? false;
+  // Widget Tuile d'historique avec suppression
+  Widget _buildBetHistoryTileWithDelete(Map<String, dynamic> betHistory) {
+    final betId = betHistory['betId'] ?? '';
+    final betInfo = betHistory['betInfo'] ?? betHistory;
+    final status = betInfo['status'] ?? 'active';
+    final isCreator = betInfo['isCreator'] ?? false;
     
-    // Vérifier si le pari a été récemment mis à jour
-    final lastUpdated = betHistory['lastUpdated'];
-    final isRecentlyUpdated = lastUpdated != null && 
-        DateTime.tryParse(lastUpdated) != null &&
-        DateTime.now().difference(DateTime.parse(lastUpdated)).inMinutes < 30;
-    
-    // Déterminer l'icône selon le thème
-    IconData themeIcon;
-    switch (theme.toLowerCase()) {
-      case 'sport':
-        themeIcon = Icons.sports;
-        break;
-      case 'cinéma':
-        themeIcon = Icons.movie;
-        break;
-      case 'événements':
-        themeIcon = Icons.cake;
-        break;
-      case 'culture':
-        themeIcon = Icons.menu_book;
-        break;
-      default:
-        themeIcon = Icons.casino;
-    }
-
-    // Formater la date de participation
-    String dateText = 'Date inconnue';
-    if (participatedAt.isNotEmpty) {
-      final date = DateTime.tryParse(participatedAt);
-      if (date != null) {
-        dateText = '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}';
-      }
-    }
-
-    // Déterminer le statut affiché
-    String statusText;
-    Color statusColor;
-    IconData trailingIcon;
-    switch (status) {
-      case 'completed':
-      case 'closed':
-        statusText = 'Terminé';
-        statusColor = const Color(0xFF00FFAA);
-        trailingIcon = Icons.analytics;
-        break;
-      case 'cancelled':
-        statusText = 'Annulé';
-        statusColor = Colors.red;
-        trailingIcon = Icons.cancel;
-        break;
-      case 'ongoing':
-        statusText = 'En cours';
-        statusColor = Colors.orange;
-        trailingIcon = Icons.play_circle;
-        break;
-      default:
-        statusText = 'Actif';
-        statusColor = Colors.blue;
-        trailingIcon = Icons.edit;
-    }
-
-    return Container(
-      // Bordure pour les éléments récemment mis à jour
-      decoration: isRecentlyUpdated ? BoxDecoration(
-        border: Border.all(color: const Color(0xFF00FFAA), width: 1),
-        borderRadius: BorderRadius.circular(8),
-      ) : null,
-      child: ListTile(
-        leading: Stack(
-          children: [
-            Icon(themeIcon, color: const Color(0xFF00FFAA)),
-            // Indicateur de mise à jour récente
-            if (isRecentlyUpdated)
-              Positioned(
-                right: 0,
-                top: 0,
-                child: Container(
-                  width: 8,
-                  height: 8,
-                  decoration: BoxDecoration(
-                    color: Colors.green,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-              ),
-          ],
+    return Dismissible(
+      key: Key(betId),
+      direction: DismissDirection.endToStart,
+      background: Container(
+        alignment: Alignment.centerRight,
+        padding: const EdgeInsets.only(right: 20),
+        margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        decoration: BoxDecoration(
+          color: Colors.red,
+          borderRadius: BorderRadius.circular(12),
         ),
-        title: Row(
-          children: [
-            Expanded(
-              child: Text(
-                betName,
-                style: const TextStyle(color: Colors.white),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            // Badge "MÀJ" pour les mises à jour récentes
-            if (isRecentlyUpdated) ...[
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: Colors.green,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Text(
-                  'MÀJ',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 8,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-            ],
-          ],
+        child: const Icon(
+          Icons.delete_outline,
+          color: Colors.white,
+          size: 24,
         ),
-        subtitle: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Première ligne: Thème et Statut
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'Thème: $theme',
-                    style: const TextStyle(color: Colors.white70),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  statusText,
-                  style: TextStyle(
-                    color: statusColor,
-                    fontWeight: FontWeight.w600,
-                    fontSize: 12,
-                  ),
-                ),
-              ],
-            ),
-            // Deuxième ligne: Date et Rôle
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'Rejoint le: $dateText',
-                    style: const TextStyle(
-                      color: Colors.white70,
-                      fontSize: 12,
+      ),
+      confirmDismiss: (direction) async {
+        return await _showDeleteConfirmationDialog(betInfo['nom'] ?? 'ce pari');
+      },
+      onDismissed: (direction) {
+        _removeFromHistory(betId, betInfo);
+      },
+      child: Container(
+        margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        decoration: BoxDecoration(
+          color: const Color(0xFF111827),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: _getStatusColor(status),
+            width: 1,
+          ),
+        ),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: () {
+              // Navigation selon le statut
+              if (status == 'completed' || status == 'closed') {
+                Navigator.pushNamed(
+                  context, 
+                  '/bet_balance',
+                  arguments: {'betId': betId},
+                ).then((_) => _onReturnFromScreen());
+              } else {
+                Navigator.pushNamed(
+                  context,
+                  '/bet_summary',
+                  arguments: {'betId': betId},
+                ).then((_) => _onReturnFromScreen());
+              }
+            },
+            onLongPress: () {
+              _showBetOptionsDialog(betId, betInfo);
+            },
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                children: [
+                  // Icône de statut
+                  Container(
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
+                      color: _getStatusColor(status).withOpacity(0.2),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Icon(
+                      _getStatusIcon(status),
+                      color: _getStatusColor(status),
+                      size: 24,
                     ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: isCreator ? const Color(0xFF00FFAA).withOpacity(0.2) : Colors.blue.withOpacity(0.2),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    isCreator ? 'Créateur' : 'Participant',
-                    style: TextStyle(
-                      color: isCreator ? const Color(0xFF00FFAA) : Colors.blue,
-                      fontSize: 9,
-                      fontWeight: FontWeight.w600,
+                  const SizedBox(width: 16),
+                  
+                  // Informations du pari
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // Titre du pari avec badge créateur
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                betInfo['nom'] ?? 'Pari sans nom',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            if (isCreator)
+                              Container(
+                                margin: const EdgeInsets.only(left: 8),
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF10B981),
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: const Text(
+                                  'CRÉATEUR',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        
+                        // Statut du pari
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: _getStatusColor(status).withOpacity(0.2),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: _getStatusColor(status),
+                                  width: 1,
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    _getStatusIcon(status),
+                                    color: _getStatusColor(status),
+                                    size: 14,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    _getStatusText(status),
+                                    style: TextStyle(
+                                      color: _getStatusColor(status),
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            
+                            // Code du pari
+                            if (betInfo['joinCode'] != null) ...[
+                              Icon(
+                                Icons.code,
+                                size: 14,
+                                color: Colors.white54,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                betInfo['joinCode'] ?? 'N/A',
+                                style: const TextStyle(
+                                  color: Colors.white54,
+                                  fontSize: 12,
+                                  fontFamily: 'monospace',
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        
+                        // Thème
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.category_outlined,
+                              size: 14,
+                              color: Colors.white54,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              betInfo['theme'] ?? 'Général',
+                              style: const TextStyle(
+                                color: Colors.white54,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
                     ),
                   ),
-                ),
-              ],
-            ),
-            // Troisième ligne: Indication d'action avec indication de mise à jour
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    status == 'completed' || status == 'closed'
-                        ? '👆 Tap pour voir les résultats'
-                        : '👆 Tap pour gérer le pari',
-                    style: TextStyle(
-                      color: status == 'completed' || status == 'closed'
-                          ? const Color(0xFF00FFAA)
-                          : Colors.orange,
-                      fontSize: 11,
-                      fontStyle: FontStyle.italic,
+                  
+                  // Bouton menu (trois points)
+                  IconButton(
+                    onPressed: () {
+                      _showBetOptionsDialog(betId, betInfo);
+                    },
+                    icon: const Icon(
+                      Icons.more_vert,
+                      color: Colors.white54,
                     ),
+                    tooltip: 'Plus d\'options',
                   ),
-                ),
-                if (isRecentlyUpdated)
-                  const Text(
-                    '🔄 Sync',
-                    style: TextStyle(
-                      color: Colors.green,
-                      fontSize: 10,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-              ],
-            ),
-          ],
-        ),
-        trailing: Column(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              trailingIcon,
-              color: statusColor,
-              size: 20,
-            ),
-            const SizedBox(height: 2),
-            Container(
-              width: 8,
-              height: 8,
-              decoration: BoxDecoration(
-                color: statusColor,
-                shape: BoxShape.circle,
+                ],
               ),
             ),
-          ],
+          ),
         ),
-        onTap: () {
-          if (betId.isNotEmpty) {
-            _navigateToBetScreen(betId, status);
-          } else {
-            _showBetDetails(betHistory);
-          }
-        },
       ),
     );
   }
 
-  // Méthode pour afficher les détails d'un pari
-  void _showBetDetails(Map<String, dynamic> betHistory) {
-    final String status = betHistory['status'] ?? 'active';
-    final String betId = betHistory['betId'] ?? '';
-    final bool isCreator = betHistory['isCreator'] ?? false;
-    
-    String buttonText;
-    if (status == 'completed' || status == 'closed') {
-      buttonText = 'Voir les résultats';
-    } else {
-      buttonText = 'Gérer le pari';
-    }
-
-    showDialog(
+  // Dialogue de confirmation de suppression
+  Future<bool> _showDeleteConfirmationDialog(String betName) async {
+    return await showDialog<bool>(
       context: context,
       builder: (BuildContext context) {
         return AlertDialog(
-          backgroundColor: const Color(0xFF1E2A3C),
-          title: Text(
-            betHistory['nom'] ?? 'Pari sans nom',
-            style: const TextStyle(color: Colors.white),
+          backgroundColor: const Color(0xFF1F2937),
+          title: const Text(
+            'Retirer de l\'historique',
+            style: TextStyle(color: Colors.white),
           ),
-          content: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  'Description:',
-                  style: const TextStyle(color: Color(0xFF00FFAA), fontWeight: FontWeight.w600),
-                ),
-                Text(
-                  betHistory['description'] ?? 'Aucune description',
-                  style: const TextStyle(color: Colors.white70),
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  'Thème:',
-                  style: const TextStyle(color: Color(0xFF00FFAA), fontWeight: FontWeight.w600),
-                ),
-                Text(
-                  betHistory['theme'] ?? 'Sans thème',
-                  style: const TextStyle(color: Colors.white70),
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  'Votre rôle:',
-                  style: const TextStyle(color: Color(0xFF00FFAA), fontWeight: FontWeight.w600),
-                ),
-                Text(
-                  isCreator ? 'Créateur du pari' : 'Participant',
-                  style: const TextStyle(color: Colors.white70),
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  'Statut:',
-                  style: const TextStyle(color: Color(0xFF00FFAA), fontWeight: FontWeight.w600),
-                ),
-                Text(
-                  _getStatusDisplayText(status),
-                  style: TextStyle(
-                    color: _getStatusColor(status),
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                // Code de jointure si l'utilisateur est créateur
-                if (isCreator && betHistory['joinCode'] != null) ...[
-                  Text(
-                    'Code de jointure:',
-                    style: const TextStyle(color: Color(0xFF00FFAA), fontWeight: FontWeight.w600),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF00FFAA).withOpacity(0.1),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      betHistory['joinCode'] ?? 'N/A',
-                      style: const TextStyle(
-                        color: Color(0xFF00FFAA),
-                        fontWeight: FontWeight.bold,
-                        fontSize: 16,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                ],
-                // Information sur l'écran de destination
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: (status == 'completed' || status == 'closed') 
-                        ? const Color(0xFF00FFAA).withOpacity(0.1)
-                        : Colors.orange.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        (status == 'completed' || status == 'closed') 
-                            ? Icons.analytics
-                            : Icons.edit,
-                        color: (status == 'completed' || status == 'closed') 
-                            ? const Color(0xFF00FFAA)
-                            : Colors.orange,
-                        size: 16,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          (status == 'completed' || status == 'closed') 
-                              ? 'Accès aux résultats et balances finales'
-                              : 'Accès à la gestion et au suivi du pari',
-                          style: TextStyle(
-                            color: (status == 'completed' || status == 'closed') 
-                                ? const Color(0xFF00FFAA)
-                                : Colors.orange,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
+          content: Text(
+            'Êtes-vous sûr de vouloir retirer "$betName" de votre historique ?\n\nCette action supprimera le pari definitivement.',
+            style: const TextStyle(color: Colors.white70),
           ),
           actions: [
-            if (betId.isNotEmpty)
-              TextButton(
-                onPressed: () {
-                  Navigator.of(context).pop();
-                  _navigateToBetScreen(betId, status);
-                },
-                child: Text(
-                  buttonText, 
-                  style: const TextStyle(color: Color(0xFF00FFAA))
-                ),
-              ),
             TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Fermer', style: TextStyle(color: Colors.white70)),
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text(
+                'Annuler',
+                style: TextStyle(color: Colors.white54),
+              ),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              style: TextButton.styleFrom(
+                foregroundColor: Colors.red,
+              ),
+              child: const Text('Retirer'),
             ),
           ],
+        );
+      },
+    ) ?? false;
+  }
+
+  // Dialogue d'options pour le pari
+  void _showBetOptionsDialog(String betId, Map<String, dynamic> betInfo) {
+    final status = betInfo['status'] ?? 'active';
+    
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: const Color(0xFF1F2937),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (context) {
+        return Container(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // Barre de glissement
+              Container(
+                width: 40,
+                height: 4,
+                margin: const EdgeInsets.only(bottom: 20),
+                decoration: BoxDecoration(
+                  color: Colors.white24,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              
+              // Titre du pari
+              Text(
+                betInfo['nom'] ?? 'Pari',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              
+              // Statut du pari
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                decoration: BoxDecoration(
+                  color: _getStatusColor(status).withOpacity(0.2),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                    color: _getStatusColor(status),
+                    width: 1,
+                  ),
+                ),
+                child: Text(
+                  _getStatusText(status),
+                  style: TextStyle(
+                    color: _getStatusColor(status),
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              
+              const SizedBox(height: 20),
+              
+              // Option Voir le pari
+              ListTile(
+                leading: Icon(
+                  status == 'completed' || status == 'closed' 
+                      ? Icons.analytics 
+                      : Icons.visibility, 
+                  color: const Color(0xFF10B981)
+                ),
+                title: Text(
+                  status == 'completed' || status == 'closed'
+                      ? 'Voir les résultats'
+                      : 'Voir le pari',
+                  style: const TextStyle(color: Colors.white),
+                ),
+                onTap: () {
+                  Navigator.pop(context);
+                  if (status == 'completed' || status == 'closed') {
+                    Navigator.pushNamed(
+                      context, 
+                      '/bet_balance',
+                      arguments: {'betId': betId},
+                    ).then((_) => _onReturnFromScreen());
+                  } else {
+                    Navigator.pushNamed(
+                      context,
+                      '/bet_summary',
+                      arguments: {'betId': betId},
+                    ).then((_) => _onReturnFromScreen());
+                  }
+                },
+              ),
+              
+              // Option Copier le code
+              if (betInfo['joinCode'] != null && status == 'active')
+                ListTile(
+                  leading: const Icon(Icons.copy, color: Color(0xFF3B82F6)),
+                  title: const Text(
+                    'Copier le code',
+                    style: TextStyle(color: Colors.white),
+                  ),
+                  subtitle: Text(
+                    'Code: ${betInfo['joinCode']}',
+                    style: const TextStyle(color: Colors.white54),
+                  ),
+                  onTap: () {
+                    Clipboard.setData(ClipboardData(text: betInfo['joinCode']));
+                    Navigator.pop(context);
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Code copié !'),
+                        backgroundColor: Color(0xFF10B981),
+                        duration: Duration(seconds: 2),
+                      ),
+                    );
+                  },
+                ),
+              
+              // Option Partager (si actif)
+              if (status == 'active')
+                ListTile(
+                  leading: const Icon(Icons.share, color: Color(0xFF00FFAA)),
+                  title: const Text(
+                    'Partager le pari',
+                    style: TextStyle(color: Colors.white),
+                  ),
+                  onTap: () {
+                    Navigator.pop(context);
+                    final code = betInfo['joinCode'] ?? '';
+                    final message = 'Rejoins mon pari "${betInfo['nom']}" sur TiPari !\n\nCode: $code';
+                    Clipboard.setData(ClipboardData(text: message));
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Message de partage copié !'),
+                        backgroundColor: Color(0xFF10B981),
+                        duration: Duration(seconds: 2),
+                      ),
+                    );
+                  },
+                ),
+              
+              // Option Retirer de l'historique
+              ListTile(
+                leading: const Icon(Icons.delete_outline, color: Colors.red),
+                title: const Text(
+                  'Retirer de l\'historique',
+                  style: TextStyle(color: Colors.white),
+                ),
+                subtitle: const Text(
+                  'Retire uniquement de votre historique personnel',
+                  style: TextStyle(color: Colors.white54, fontSize: 12),
+                ),
+                onTap: () async {
+                  Navigator.pop(context);
+                  final confirm = await _showDeleteConfirmationDialog(betInfo['nom'] ?? 'ce pari');
+                  if (confirm) {
+                    _removeFromHistory(betId, betInfo);
+                  }
+                },
+              ),
+              
+              const SizedBox(height: 10),
+            ],
+          ),
         );
       },
     );
   }
 
-  // Méthodes utilitaires pour les statuts
-  String _getStatusDisplayText(String status) {
-    switch (status) {
-      case 'completed':
-        return 'Terminé';
-      case 'closed':
-        return 'Clôturé';
-      case 'cancelled':
-        return 'Annulé';
-      case 'ongoing':
-        return 'En cours';
-      default:
-        return 'Actif';
+  // Méthode pour retirer le pari de l'historique
+  Future<void> _removeFromHistory(String betId, Map<String, dynamic> betInfo) async {
+    try {
+      // Afficher un indicateur de chargement
+      setState(() {
+        isLoadingHistory = true;
+      });
+      
+      // Supprimer de l'historique Firebase via AuthService
+      await _authService.removeBetFromHistory(_currentUserId!, betId);
+      // await _authService.removeUserFromBet(_currentUserId!, betId);
+      
+      // Mettre à jour l'état local
+      setState(() {
+        userBetHistory.removeWhere((bet) => bet['betId'] == betId);
+        isLoadingHistory = false;
+      });
+      
+      // Afficher un message de confirmation
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('${betInfo['nom'] ?? 'Le pari'} a été retiré de votre historique'),
+            backgroundColor: const Color(0xFF10B981),
+            action: SnackBarAction(
+              label: 'ANNULER',
+              textColor: Colors.white,
+              onPressed: () async {
+                // Ré-ajouter le pari à l'historique
+                await _authService.addBetToHistory(_currentUserId!, betId, betInfo);
+                _loadSynchronizedHistory(_currentUserId!); // Recharger l'historique
+              },
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      setState(() {
+        isLoadingHistory = false;
+      });
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Erreur lors de la suppression: $e'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
     }
   }
 
-  Color _getStatusColor(String status) {
-    switch (status) {
-      case 'completed':
-      case 'closed':
-        return const Color(0xFF00FFAA);
-      case 'cancelled':
-        return Colors.red;
-      case 'ongoing':
-        return Colors.orange;
-      default:
-        return Colors.blue;
-    }
-  }
-
-  // Méthode pour afficher l'historique complet avec actualisation
+  // Afficher l'historique complet
   void _showFullHistory(List<Map<String, dynamic>> historyBets) {
     Navigator.push(
       context,
@@ -1434,7 +1324,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 Container(
                   width: 8,
                   height: 8,
-                  decoration: BoxDecoration(
+                  decoration: const BoxDecoration(
                     color: Colors.green,
                     shape: BoxShape.circle,
                   ),
@@ -1482,10 +1372,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               itemCount: historyBets.length,
               itemBuilder: (context, index) {
                 final betHistory = historyBets[index];
-                return Card(
-                  color: const Color(0xFF1E2A3C),
-                  child: _buildBetHistoryTile(betHistory),
-                );
+                return _buildBetHistoryTileWithDelete(betHistory);
               },
             ),
           ),
@@ -1494,28 +1381,68 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  Widget _buildStatItem(String label, int value, Color color, {String suffix = ''}) {
-    return Column(
-      children: [
-        Text(
-          label,
-          style: const TextStyle(
-            color: Colors.white70,
-            fontSize: 10,
-          ),
+  // Widget Bouton de déconnexion
+  Widget _buildLogoutButton() {
+    return Center(
+      child: ElevatedButton.icon(
+        onPressed: () => _showLogoutDialog(context),
+        icon: const Icon(Icons.logout),
+        label: const Text('Se déconnecter'),
+        style: ElevatedButton.styleFrom(
+          backgroundColor: Colors.red,
+          foregroundColor: Colors.white,
+          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 24),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         ),
-        const SizedBox(height: 4),
-        Text(
-          '$value$suffix',
-          style: TextStyle(
-            color: color,
-            fontSize: 14,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-      ],
+      ),
     );
   }
+
+  // Dialogue de déconnexion
+  void _showLogoutDialog(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (BuildContext context) {
+        return AlertDialog(
+          backgroundColor: const Color(0xFF1E2A3C),
+          title: const Text('Déconnexion', style: TextStyle(color: Colors.white)),
+          content: const Text(
+            'Êtes-vous sûr de vouloir vous déconnecter ?',
+            style: TextStyle(color: Colors.white70),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Annuler', style: TextStyle(color: Color(0xFF00FFAA))),
+            ),
+            TextButton(
+              onPressed: () async {
+                Navigator.of(context).pop();
+                try {
+                  await _authService.signOut();
+                  if (context.mounted) {
+                    Navigator.of(context).pushReplacementNamed('/login');
+                  }
+                } catch (e) {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text('Erreur lors de la déconnexion: $e'),
+                        backgroundColor: Colors.red,
+                      ),
+                    );
+                  }
+                }
+              },
+              child: const Text('Déconnecter', style: TextStyle(color: Colors.red)),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  // ===== WIDGETS UTILITAIRES =====
 
   Widget _buildSectionTitle(String title) {
     return Text(
@@ -1549,6 +1476,153 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
+  Widget _buildStatItem(String label, int value, Color color) {
+    return Column(
+      children: [
+        Text(
+          label,
+          style: const TextStyle(
+            color: Colors.white70,
+            fontSize: 10,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          '$value',
+          style: TextStyle(
+            color: color,
+            fontSize: 14,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildErrorWidget(String message, VoidCallback onRetry) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32.0),
+        child: Column(
+          children: [
+            const Icon(
+              Icons.error_outline,
+              color: Colors.red,
+              size: 48,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              message,
+              style: const TextStyle(color: Colors.white70),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 16),
+            ElevatedButton(
+              onPressed: onRetry,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF00FFAA),
+                foregroundColor: Colors.black,
+              ),
+              child: const Text('Réessayer'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildEmptyStatsWidget() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32.0),
+        child: Column(
+          children: [
+            const Icon(
+              Icons.bar_chart,
+              color: Colors.white70,
+              size: 48,
+            ),
+            const SizedBox(height: 16),
+            const Text(
+              'Pas encore de données disponibles',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+              ),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Créez votre premier pari pour voir vos statistiques apparaître ici !',
+              style: TextStyle(
+                color: Colors.white70,
+                fontSize: 14,
+              ),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 20),
+            ElevatedButton(
+              onPressed: _navigateToCreateBet,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF00FFAA),
+                foregroundColor: Colors.black,
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+              ),
+              child: const Text('Créer mon premier pari'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildEmptyHistoryWidget() {
+    return Padding(
+      padding: const EdgeInsets.all(32.0),
+      child: Center(
+        child: Column(
+          children: [
+            const Icon(
+              Icons.history_outlined,
+              color: Colors.white70,
+              size: 48,
+            ),
+            const SizedBox(height: 16),
+            const Text(
+              'Pas encore d\'historique',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+              ),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Votre historique de paris apparaîtra ici automatiquement une fois que vous aurez créé et participé à des paris.',
+              style: TextStyle(
+                color: Colors.white70,
+                fontSize: 14,
+              ),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 20),
+            ElevatedButton(
+              onPressed: _navigateToCreateBet,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF00FFAA),
+                foregroundColor: Colors.black,
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+              ),
+              child: const Text('Créer mon premier pari'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   ButtonStyle _actionButtonStyle() {
     return ElevatedButton.styleFrom(
       backgroundColor: const Color(0xFF00FFAA),
@@ -1558,46 +1632,56 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  void _showLogoutDialog(BuildContext context) {
-    showDialog(
-      context: context,
-      builder: (BuildContext context) {
-        return AlertDialog(
-          backgroundColor: const Color(0xFF1E2A3C),
-          title: const Text('Déconnexion', style: TextStyle(color: Colors.white)),
-          content: const Text(
-            'Êtes-vous sûr de vouloir vous déconnecter ?',
-            style: TextStyle(color: Colors.white70),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Annuler', style: TextStyle(color: Color(0xFF00FFAA))),
-            ),
-            TextButton(
-              onPressed: () async {
-                Navigator.of(context).pop();
-                try {
-                  await AuthService().signOut();
-                  if (context.mounted) {
-                    Navigator.of(context).pushReplacementNamed('/login');
-                  }
-                } catch (e) {
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text('Erreur lors de la déconnexion: $e'),
-                        backgroundColor: Colors.red,
-                      ),
-                    );
-                  }
-                }
-              },
-              child: const Text('Déconnecter', style: TextStyle(color: Colors.red)),
-            ),
-          ],
-        );
-      },
-    );
+  // ===== MÉTHODES UTILITAIRES =====
+
+  String _getStatusText(String status) {
+    switch (status) {
+      case 'active':
+        return 'ACTIF';
+      case 'ongoing':
+        return 'EN COURS';
+      case 'completed':
+        return 'TERMINÉ';
+      case 'closed':
+        return 'CLÔTURÉ';
+      case 'cancelled':
+        return 'ANNULÉ';
+      default:
+        return 'INCONNU';
+    }
+  }
+
+  Color _getStatusColor(String status) {
+    switch (status) {
+      case 'active':
+        return const Color(0xFF10B981);
+      case 'ongoing':
+        return Colors.orange;
+      case 'completed':
+        return const Color(0xFF00FFAA);
+      case 'closed':
+        return const Color(0xFFEF4444);
+      case 'cancelled':
+        return Colors.red;
+      default:
+        return Colors.grey;
+    }
+  }
+
+  IconData _getStatusIcon(String status) {
+    switch (status) {
+      case 'active':
+        return Icons.play_circle_outline;
+      case 'ongoing':
+        return Icons.timer;
+      case 'completed':
+        return Icons.check_circle_outline;
+      case 'closed':
+        return Icons.lock_outline;
+      case 'cancelled':
+        return Icons.cancel_outlined;
+      default:
+        return Icons.help_outline;
+    }
   }
 }
