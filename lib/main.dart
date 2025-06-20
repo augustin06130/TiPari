@@ -62,10 +62,10 @@ class MyApp extends StatelessWidget {
         '/register': (context) => const RegisterScreen(),
         '/home': (context) => const HomeScreen(),
         '/build_pari': (context) => BuildPariScreen(),
-        '/add_user': (context) => const AddParticipantsScreen(),
-        '/pari_screen': (context) => const BetSubjectScreen(),
+        '/add_user': (context) => const AddParticipantsScreen(),//TODO: a suprimer
+        '/pari_screen': (context) => const BetSubjectScreen(),//TODO: a suprimer
         '/join_bet': (context) => const JoinBetScreen(),
-        '/bet_amount': (context) => const BetAmountScreen(),
+        '/bet_amount': (context) => const BetAmountScreen(),//TODO: a suprimer
         '/bet_summary': (context) => const BetSummaryScreen(),
         '/bet_tracking': (context) => const BetTrackingScreen(),
         '/bet_balance': (context) => const BetBalanceScreen(),

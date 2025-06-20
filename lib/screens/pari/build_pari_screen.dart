@@ -27,6 +27,8 @@ class _BuildPariScreenState extends State<BuildPariScreen> {
 
   final List<Map<String, String>> _devises = [
     {'code': 'EUR', 'name': 'Euro (€)', 'symbol': '€'},
+    {'code': 'Shooter', 'name': 'Shooter', 'symbol': '🍸'},
+    {'code': 'Pinte', 'name': 'Pinte', 'symbol': '🍺'},
     {'code': 'USD', 'name': 'Dollar américain (\$)', 'symbol': '\$'},
     {'code': 'GBP', 'name': 'Livre sterling (£)', 'symbol': '£'},
     {'code': 'CHF', 'name': 'Franc suisse (CHF)', 'symbol': 'CHF'},
@@ -111,18 +113,18 @@ class _BuildPariScreenState extends State<BuildPariScreen> {
                           SizedBox(height: 20),
                           
                           // Description
-                          _buildInputField(
-                            controller: _descriptionController,
-                            label: 'Description',
-                            hint: 'Décrivez les détails de votre pari',
-                            maxLines: 3,
-                            validator: (value) {
-                              if (value == null || value.isEmpty) {
-                                return 'Veuillez ajouter une description';
-                              }
-                              return null;
-                            },
-                          ),
+                          // _buildInputField(
+                          //   controller: _descriptionController,
+                          //   label: 'Description',
+                          //   hint: 'Décrivez les détails de votre pari',
+                          //   maxLines: 3,
+                          //   validator: (value) {
+                          //     if (value == null || value.isEmpty) {
+                          //       return 'Veuillez ajouter une description';
+                          //     }
+                          //     return null;
+                          //   },
+                          // ),
                           
                           SizedBox(height: 20),
                           
@@ -425,7 +427,7 @@ class _BuildPariScreenState extends State<BuildPariScreen> {
       if (context.mounted) {
         Navigator.pushNamed(
           context,
-          '/add_user',
+          '/bet_summary',
           arguments: {
             'betId': betId,
           },

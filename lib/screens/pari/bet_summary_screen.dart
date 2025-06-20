@@ -1437,212 +1437,545 @@ class _BetSummaryScreenState extends State<BetSummaryScreen> {
     );
   }
 
-  // Les autres méthodes (_buildMiseManagementSection, _buildCreatorActions, etc.) 
-  // restent identiques au code de base...
-
   Widget _buildMiseManagementSection() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            const Text(
-              'Gestion des mises',
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-                color: Colors.white,
-              ),
-            ),
-            const Spacer(),
-            if (!showAddMise)
-              IconButton(
-                onPressed: () {
-                  setState(() {
-                    showAddMise = true;
-                  });
-                },
-                icon: const Icon(
-                  Icons.add_circle_outline,
-                  color: Color(0xFF10B981),
-                ),
-              ),
-          ],
-        ),
-        
-        const SizedBox(height: 12),
-        
-        // Formulaire d'ajout de mise
-        if (showAddMise) ...[
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: const Color(0xFF1F2937),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFF10B981)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Ajouter une nouvelle mise',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.white,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _newMiseController,
-                  style: const TextStyle(color: Colors.white),
-                  decoration: const InputDecoration(
-                    hintText: 'Nom de la mise...',
-                    hintStyle: TextStyle(color: Color(0xFF9CA3AF)),
-                    border: OutlineInputBorder(),
-                    enabledBorder: OutlineInputBorder(
-                      borderSide: BorderSide(color: Color(0xFF374151)),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderSide: BorderSide(color: Color(0xFF10B981)),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _newAmountController,
-                  style: const TextStyle(color: Colors.white),
-                  keyboardType: TextInputType.number,
-                  decoration: InputDecoration(
-                    hintText: 'Montant (optionnel)',
-                    hintStyle: const TextStyle(color: Color(0xFF9CA3AF)),
-                    prefixText: '$currencySymbol',
-                    prefixStyle: const TextStyle(color: Color(0xFF10B981)),
-                    border: const OutlineInputBorder(),
-                    enabledBorder: const OutlineInputBorder(
-                      borderSide: BorderSide(color: Color(0xFF374151)),
-                    ),
-                    focusedBorder: const OutlineInputBorder(
-                      borderSide: BorderSide(color: Color(0xFF10B981)),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextButton(
-                        onPressed: () {
-                          setState(() {
-                            showAddMise = false;
-                            _newMiseController.clear();
-                            _newAmountController.clear();
-                          });
-                        },
-                        child: const Text('Annuler'),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: ElevatedButton(
-                        onPressed: _addNewMise,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF10B981),
-                        ),
-                        child: const Text('Ajouter', style: TextStyle(color: Colors.white)),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
+  // Récupérer les mises déjà sélectionnées par l'utilisateur
+  final userSelectedMises = allUserAmounts[currentUserId]?.keys.toSet() ?? {};
+  final userChoices = allUserChoices[currentUserId] ?? [];
+  final allSelectedMises = {...userSelectedMises, ...userChoices};
+
+  return Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Row(
+        children: [
+          const Text(
+            'Gestion des mises',
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.bold,
+              color: Colors.white,
             ),
           ),
-          const SizedBox(height: 16),
+          const Spacer(),
+          if (!showAddMise)
+            IconButton(
+              onPressed: () {
+                setState(() {
+                  showAddMise = true;
+                });
+              },
+              icon: const Icon(
+                Icons.add_circle_outline,
+                color: Color(0xFF10B981),
+              ),
+              tooltip: 'Ajouter une nouvelle mise',
+            ),
         ],
-        
-        // Liste des mises existantes avec option de suppression
-        FutureBuilder<List<Map<String, dynamic>>>(
-          future: _betService.getBetMises(betId),
-          builder: (context, snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            
-            if (!snapshot.hasData || snapshot.data!.isEmpty) {
-              return Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF374151),
-                  borderRadius: BorderRadius.circular(8),
+      ),
+      
+      const SizedBox(height: 12),
+      
+      // Formulaire d'ajout de mise
+      if (showAddMise) ...[
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: const Color(0xFF1F2937),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: const Color(0xFF10B981)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Ajouter une nouvelle mise',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.white,
                 ),
-                child: const Text(
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _newMiseController,
+                style: const TextStyle(color: Colors.white),
+                decoration: const InputDecoration(
+                  hintText: 'Nom de la mise...',
+                  hintStyle: TextStyle(color: Color(0xFF9CA3AF)),
+                  border: OutlineInputBorder(),
+                  enabledBorder: OutlineInputBorder(
+                    borderSide: BorderSide(color: Color(0xFF374151)),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderSide: BorderSide(color: Color(0xFF10B981)),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _newAmountController,
+                style: const TextStyle(color: Colors.white),
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(
+                  hintText: 'Montant (optionnel)',
+                  hintStyle: const TextStyle(color: Color(0xFF9CA3AF)),
+                  prefixText: '$currencySymbol',
+                  prefixStyle: const TextStyle(color: Color(0xFF10B981)),
+                  border: const OutlineInputBorder(),
+                  enabledBorder: const OutlineInputBorder(
+                    borderSide: BorderSide(color: Color(0xFF374151)),
+                  ),
+                  focusedBorder: const OutlineInputBorder(
+                    borderSide: BorderSide(color: Color(0xFF10B981)),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextButton(
+                      onPressed: () {
+                        setState(() {
+                          showAddMise = false;
+                          _newMiseController.clear();
+                          _newAmountController.clear();
+                        });
+                      },
+                      child: const Text('Annuler'),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: ElevatedButton(
+                      onPressed: _addNewMise,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF10B981),
+                      ),
+                      child: const Text('Ajouter', style: TextStyle(color: Colors.white)),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+      ],
+      
+      // Liste des mises existantes avec option de sélection et suppression
+      FutureBuilder<List<Map<String, dynamic>>>(
+        future: _betService.getBetMises(betId),
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(
+              child: CircularProgressIndicator(
+                valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF10B981)),
+              ),
+            );
+          }
+          
+          if (!snapshot.hasData || snapshot.data!.isEmpty) {
+            return Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: const Color(0xFF374151),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: const Center(
+                child: Text(
                   'Aucune mise disponible',
                   style: TextStyle(
                     color: Color(0xFF9CA3AF),
                     fontStyle: FontStyle.italic,
                   ),
                 ),
-              );
-            }
-            
-            final mises = snapshot.data!;
-            
-            return Column(
-              children: mises.map((mise) {
-                final miseText = mise['text']?.toString() ?? '';
-                final createdBy = mise['createdByName']?.toString() ?? 'Utilisateur';
-                
-                return Container(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF374151),
-                    borderRadius: BorderRadius.circular(8),
+              ),
+            );
+          }
+          
+          final mises = snapshot.data!;
+          
+          return Column(
+            children: [
+              // Message d'instruction
+              Container(
+                padding: const EdgeInsets.all(12),
+                margin: const EdgeInsets.only(bottom: 12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF374151).withOpacity(0.5),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: const Color(0xFF10B981).withOpacity(0.3),
                   ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              miseText,
-                              style: const TextStyle(
-                                fontSize: 14,
-                                color: Colors.white,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                            Text(
-                              'Par: $createdBy',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: Color(0xFF9CA3AF),
-                              ),
-                            ),
-                          ],
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.info_outline,
+                      color: Color(0xFF10B981),
+                      size: 16,
+                    ),
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Text(
+                        'Cliquez sur une mise pour la sélectionner ou la désélectionner',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Color(0xFF9CA3AF),
                         ),
                       ),
-                      // Bouton supprimer (seulement pour le créateur)
-                      if (isCreator)
-                        IconButton(
-                          onPressed: () => _deleteMise(miseText),
-                          icon: const Icon(
-                            Icons.delete_outline,
-                            color: Color(0xFFEF4444),
-                            size: 20,
+                    ),
+                  ],
+                ),
+              ),
+              
+              // Liste des mises
+              ...mises.map((mise) {
+                final miseText = mise['text']?.toString() ?? '';
+                final createdBy = mise['createdByName']?.toString() ?? 'Utilisateur';
+                final isSelected = allSelectedMises.contains(miseText);
+                final hasAmount = userSelectedMises.contains(miseText);
+                
+                return GestureDetector(
+                  onTap: () async {
+                    // Toggle la sélection de la mise
+                    if (isSelected) {
+                      // Désélectionner la mise
+                      await _deselectMise(miseText);
+                    } else {
+                      // Sélectionner la mise
+                      await _selectMise(miseText);
+                    }
+                  },
+                  child: Container(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: isSelected 
+                          ? const Color(0xFF065F46) // Vert foncé si sélectionné
+                          : const Color(0xFF374151), // Gris sinon
+                      borderRadius: BorderRadius.circular(8),
+                      border: isSelected 
+                          ? Border.all(color: const Color(0xFF10B981), width: 2)
+                          : null,
+                    ),
+                    child: Row(
+                      children: [
+                        // Icône de sélection
+                        Container(
+                          width: 24,
+                          height: 24,
+                          margin: const EdgeInsets.only(right: 12),
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: isSelected 
+                                ? const Color(0xFF10B981)
+                                : const Color(0xFF1F2937),
+                            border: Border.all(
+                              color: isSelected 
+                                  ? const Color(0xFF10B981)
+                                  : const Color(0xFF6B7280),
+                              width: 2,
+                            ),
+                          ),
+                          child: isSelected 
+                              ? const Icon(
+                                  Icons.check,
+                                  size: 16,
+                                  color: Colors.white,
+                                )
+                              : null,
+                        ),
+                        
+                        // Informations de la mise
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      miseText,
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        color: isSelected 
+                                            ? const Color(0xFF10B981)
+                                            : Colors.white,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                  ),
+                                  if (isSelected && hasAmount) ...[
+                                    const SizedBox(width: 8),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFF10B981),
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      child: Text(
+                                        '$currencySymbol${allUserAmounts[currentUserId]![miseText]!.toStringAsFixed(2)}',
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'Créée par: $createdBy',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: isSelected 
+                                      ? const Color(0xFF34D399)
+                                      : const Color(0xFF9CA3AF),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                    ],
+                        
+                        // Actions
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            // Bouton pour définir/modifier le montant (si sélectionné)
+                            if (isSelected) ...[
+                              IconButton(
+                                onPressed: () async {
+                                  await _showAmountDialog(miseText, hasAmount);
+                                },
+                                icon: Icon(
+                                  hasAmount ? Icons.edit : Icons.attach_money,
+                                  color: const Color(0xFF10B981),
+                                  size: 20,
+                                ),
+                                tooltip: hasAmount 
+                                    ? 'Modifier le montant'
+                                    : 'Définir un montant',
+                              ),
+                            ],
+                            
+                            // Bouton supprimer (seulement pour le créateur)
+                            if (isCreator)
+                              IconButton(
+                                onPressed: () => _deleteMise(miseText),
+                                icon: const Icon(
+                                  Icons.delete_outline,
+                                  color: Color(0xFFEF4444),
+                                  size: 20,
+                                ),
+                                tooltip: 'Supprimer la mise',
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
                 );
               }).toList(),
-            );
+            ],
+          );
+        },
+      ),
+    ],
+  );
+}
+
+// Nouvelle méthode pour sélectionner une mise
+Future<void> _selectMise(String mise) async {
+  try {
+    // Ajouter la mise aux choix de l'utilisateur (sans montant pour commencer)
+    final currentChoices = List<String>.from(allUserChoices[currentUserId] ?? []);
+    if (!currentChoices.contains(mise)) {
+      currentChoices.add(mise);
+    }
+    
+    // Mettre à jour dans Firebase via BetService
+    await _betService.updateUserMiseChoices(betId, currentChoices);
+    
+    // Mettre à jour l'état local immédiatement pour la réactivité
+    setState(() {
+      allUserChoices[currentUserId!] = currentChoices;
+    });
+    
+    _showSnackBar('Mise "$mise" sélectionnée');
+  } catch (e) {
+    _showSnackBar('Erreur lors de la sélection: $e', isError: true);
+  }
+}
+
+// Nouvelle méthode pour désélectionner une mise
+Future<void> _deselectMise(String mise) async {
+  try {
+    // Retirer de la liste des choix
+    final currentChoices = List<String>.from(allUserChoices[currentUserId] ?? []);
+    currentChoices.remove(mise);
+    await _betService.updateUserMiseChoices(betId, currentChoices);
+    
+    // Retirer aussi des montants si présent
+    final currentAmounts = Map<String, double>.from(allUserAmounts[currentUserId] ?? {});
+    if (currentAmounts.containsKey(mise)) {
+      currentAmounts.remove(mise);
+      await _betService.updateUserMiseAmounts(betId, currentAmounts);
+    }
+    
+    // Mettre à jour l'état local
+    setState(() {
+      allUserChoices[currentUserId!] = currentChoices;
+      allUserAmounts[currentUserId!] = currentAmounts;
+      _calculateTotals();
+    });
+    
+    _showSnackBar('Mise "$mise" désélectionnée');
+  } catch (e) {
+    _showSnackBar('Erreur lors de la désélection: $e', isError: true);
+  }
+}
+
+// Nouvelle méthode pour afficher un dialogue pour définir/modifier le montant
+Future<void> _showAmountDialog(String mise, bool hasExistingAmount) async {
+  final controller = TextEditingController(
+    text: hasExistingAmount 
+        ? allUserAmounts[currentUserId]![mise]!.toStringAsFixed(2)
+        : '',
+  );
+  
+  final result = await showDialog<double?>(
+    context: context,
+    builder: (context) => AlertDialog(
+      backgroundColor: const Color(0xFF1F2937),
+      title: Text(
+        hasExistingAmount ? 'Modifier le montant' : 'Définir un montant',
+        style: const TextStyle(color: Colors.white),
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Mise: "$mise"',
+            style: const TextStyle(
+              color: Color(0xFF10B981),
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            controller: controller,
+            style: const TextStyle(color: Colors.white),
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            autofocus: true,
+            decoration: InputDecoration(
+              hintText: 'Entrez le montant',
+              hintStyle: const TextStyle(color: Color(0xFF9CA3AF)),
+              prefixText: '$currencySymbol ',
+              prefixStyle: const TextStyle(color: Color(0xFF10B981)),
+              border: const OutlineInputBorder(),
+              enabledBorder: const OutlineInputBorder(
+                borderSide: BorderSide(color: Color(0xFF374151)),
+              ),
+              focusedBorder: const OutlineInputBorder(
+                borderSide: BorderSide(color: Color(0xFF10B981)),
+              ),
+            ),
+            onSubmitted: (value) {
+              final amount = double.tryParse(value);
+              Navigator.pop(context, amount);
+            },
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Laissez vide ou mettez 0 pour une mise sans montant',
+            style: TextStyle(
+              fontSize: 12,
+              color: Color(0xFF9CA3AF),
+              fontStyle: FontStyle.italic,
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Annuler', style: TextStyle(color: Color(0xFF9CA3AF))),
+        ),
+        TextButton(
+          onPressed: () {
+            final amount = double.tryParse(controller.text);
+            Navigator.pop(context, amount);
           },
+          style: TextButton.styleFrom(foregroundColor: const Color(0xFF10B981)),
+          child: const Text('Confirmer'),
         ),
       ],
-    );
+    ),
+  );
+  
+  if (result != null) {
+    controller.dispose();
+    await _updateMiseAmount(mise, result);
+  } else {
+    controller.dispose();
   }
+}
+
+// Nouvelle méthode pour mettre à jour le montant d'une mise
+Future<void> _updateMiseAmount(String mise, double amount) async {
+  try {
+    final currentAmounts = Map<String, double>.from(allUserAmounts[currentUserId] ?? {});
+    
+    if (amount > 0) {
+      // Ajouter ou mettre à jour le montant
+      currentAmounts[mise] = amount;
+      
+      // S'assurer que la mise est aussi dans les choix
+      final currentChoices = List<String>.from(allUserChoices[currentUserId] ?? []);
+      if (currentChoices.contains(mise)) {
+        currentChoices.remove(mise); // Retirer des choix simples car elle a maintenant un montant
+        await _betService.updateUserMiseChoices(betId, currentChoices);
+      }
+    } else {
+      // Si montant = 0, retirer des montants mais garder dans les choix
+      if (currentAmounts.containsKey(mise)) {
+        currentAmounts.remove(mise);
+        
+        // Ajouter aux choix simples
+        final currentChoices = List<String>.from(allUserChoices[currentUserId] ?? []);
+        if (!currentChoices.contains(mise)) {
+          currentChoices.add(mise);
+          await _betService.updateUserMiseChoices(betId, currentChoices);
+        }
+      }
+    }
+    
+    // Mettre à jour les montants
+    await _betService.updateUserMiseAmounts(betId, currentAmounts);
+    
+    // Mettre à jour l'état local
+    setState(() {
+      allUserAmounts[currentUserId!] = currentAmounts;
+      _calculateTotals();
+    });
+    
+    _showSnackBar(
+      amount > 0 
+          ? 'Montant défini: $currencySymbol${amount.toStringAsFixed(2)}'
+          : 'Montant retiré'
+    );
+  } catch (e) {
+    _showSnackBar('Erreur lors de la mise à jour: $e', isError: true);
+  }
+}
 
   // Toutes les autres méthodes restent identiques...
   // [Inclure toutes les autres méthodes du code de base]
