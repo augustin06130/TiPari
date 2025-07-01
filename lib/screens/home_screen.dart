@@ -6,6 +6,7 @@ import 'dart:async';
 import '../services/auth_service.dart';
 import '../services/bet_service.dart';
 import '../background/background_widget.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({Key? key}) : super(key: key);
@@ -413,7 +414,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final user = FirebaseAuth.instance.currentUser;
-    final String name = user?.displayName ?? "Utilisateur";
+    final bool isAnonymous = user?.isAnonymous ?? false;
+    final String name = isAnonymous ? "Invité" : (user?.displayName ?? "Utilisateur");
 
     return Scaffold(
       body: RefreshIndicator(
@@ -432,13 +434,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   _buildHeader(user, name),
                   
                   // Email utilisateur
-                  Text(
-                    user?.email ?? "Email inconnu",
-                    style: const TextStyle(
-                      fontSize: 16,
-                      color: Colors.white70,
+                  if (!isAnonymous)
+                    Text(
+                      user?.email ?? "Email inconnu",
+                      style: const TextStyle(
+                        fontSize: 16,
+                        color: Colors.white70,
+                      ),
                     ),
-                  ),
+                  if (isAnonymous)
+                    const Text(
+                      'Connexion anonyme',
+                      style: TextStyle(fontSize: 16, color: Colors.white70),
+                    ),
                   const SizedBox(height: 24),
 
                   // Catégories
@@ -460,7 +468,46 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   _buildHistorySection(),
 
                   // Déconnexion
-                  _buildLogoutButton(),
+                  if (!isAnonymous)
+                    _buildLogoutButton(),
+                  if (isAnonymous)
+                    Center(
+                      child: ElevatedButton.icon(
+                        onPressed: () async {
+                          final user = FirebaseAuth.instance.currentUser;
+                          if (user != null && user.isAnonymous) {
+                            try {
+                              // Supprimer le document Firestore
+                              final firestore = FirebaseFirestore.instance;
+                              await firestore.collection('users').doc(user.uid).delete();
+                              // Supprimer l'utilisateur FirebaseAuth
+                              await user.delete();
+                              // Rediriger vers la page de connexion
+                              if (context.mounted) {
+                                Navigator.of(context).pushReplacementNamed('/login');
+                              }
+                            } catch (e) {
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text('Erreur lors de la suppression : $e'),
+                                    backgroundColor: Colors.red,
+                                  ),
+                                );
+                              }
+                            }
+                          }
+                        },
+                        icon: const Icon(Icons.delete_forever),
+                        label: const Text('Supprimer les données'),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.red,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 24),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                      ),
+                    ),
                   const SizedBox(height: 32),
                 ],
               ),

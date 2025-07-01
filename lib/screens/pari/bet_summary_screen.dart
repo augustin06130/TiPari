@@ -2285,6 +2285,7 @@ Future<void> _updateMiseAmount(String mise, double amount) async {
 
   Widget _buildShareSection() {
     final betJoinCode = _getBetJoinCode();
+    final betJoinWebLink = 'https://tipari-e0742.web.app';
 
     return Container(
       width: double.infinity,
@@ -2396,7 +2397,7 @@ Future<void> _updateMiseAmount(String mise, double amount) async {
               const SizedBox(width: 12),
               Expanded(
                 child: ElevatedButton.icon(
-                  onPressed: () => _copyToClipboard(betJoinCode.isNotEmpty ? betJoinCode : betId),
+                  onPressed: () => _copyToClipboard(betJoinWebLink.isNotEmpty ? betJoinWebLink : betId),
                   icon: const Icon(
                     Icons.share,
                     color: Colors.white,
@@ -2421,7 +2422,7 @@ Future<void> _updateMiseAmount(String mise, double amount) async {
           ),
           
           // QR Code
-          if (showQRCode && betJoinCode.isNotEmpty) ...[
+          if (showQRCode && betJoinWebLink.isNotEmpty) ...[
             const SizedBox(height: 20),
             Center(
               child: Container(
@@ -2431,7 +2432,7 @@ Future<void> _updateMiseAmount(String mise, double amount) async {
                   borderRadius: BorderRadius.circular(16),
                 ),
                 child: QrImageView(
-                  data: betJoinCode, // QR Code contient le code de jointure à 6 chiffres
+                  data: betJoinWebLink, // QR Code contient le lien web
                   version: QrVersions.auto,
                   size: 200.0,
                   backgroundColor: Colors.white,

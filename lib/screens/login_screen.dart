@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../services/auth_service.dart';
 import '../background/background_widget.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({Key? key}) : super(key: key);
@@ -147,6 +148,61 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                 ),
                 const SizedBox(height: 32),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.blueGrey,
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                    ),
+                    onPressed: _isLoading
+                        ? null
+                        : () async {
+                            setState(() => _isLoading = true);
+                            try {
+                              final userCredential = await FirebaseAuth.instance.signInAnonymously();
+                              final user = userCredential.user;
+                              if (user != null) {
+                                // Créer le document utilisateur pour l'anonyme si pas déjà présent
+                                final firestore = FirebaseFirestore.instance;
+                                final userDoc = await firestore.collection('users').doc(user.uid).get();
+                                if (!userDoc.exists) {
+                                  await firestore.collection('users').doc(user.uid).set({
+                                    'uid': user.uid,
+                                    'email': '',
+                                    'name': 'Invité',
+                                    'displayName': 'Invité',
+                                    'createdAt': FieldValue.serverTimestamp(),
+                                    'updatedAt': FieldValue.serverTimestamp(),
+                                    'totalBets': 0,
+                                    'wonBets': 0,
+                                    'lostBets': 0,
+                                    'favoriteBets': [],
+                                    'profilePictureUrl': null,
+                                    'bio': '',
+                                    'historyBets': [],
+                                  });
+                                }
+                              }
+                              if (mounted) {
+                                Navigator.of(context).pushReplacementNamed('/home');
+                              }
+                            } catch (e) {
+                              if (mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text('Erreur lors de la connexion anonyme'),
+                                    backgroundColor: Colors.red,
+                                  ),
+                                );
+                              }
+                            } finally {
+                              if (mounted) setState(() => _isLoading = false);
+                            }
+                          },
+                    child: const Text('Continuer sans compte', style: TextStyle(color: Colors.white)),
+                  ),
+                ),
               ],
             ),
           ),

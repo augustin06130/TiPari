@@ -148,6 +148,11 @@ class AuthService {
   // Déconnexion
   Future<void> signOut() async {
     try {
+      final user = _auth.currentUser;
+      if (user != null && user.isAnonymous) {
+        // Supprimer l'utilisateur anonyme pour permettre une nouvelle connexion anonyme
+        await user.delete();
+      }
       await _auth.signOut();
     } catch (e) {
       throw Exception('Erreur lors de la déconnexion: $e');

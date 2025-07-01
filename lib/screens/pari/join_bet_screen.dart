@@ -41,7 +41,8 @@ class _JoinBetScreenState extends State<JoinBetScreen> {
       print('QR Code scanné: $qrData'); // Debug
       
       // Format attendu: "TiPari-{betId}-{code}" ou juste "{betId}"
-      if (qrData.startsWith('TiPari-')) {
+      // if (qrData.startsWith('TiPari-')) {
+      if (qrData.startsWith('https://tipari-e0742.web.app/#/bet_summary/')) {
         final parts = qrData.split('-');
         if (parts.length >= 2) {
           return parts[1]; // Retourner le betId

@@ -12,6 +12,8 @@ class _BuildPariScreenState extends State<BuildPariScreen> {
   final _descriptionController = TextEditingController();
   String _selectedTheme = '';
   String _selectedDevise = '';
+  final TextEditingController _customThemeController = TextEditingController();
+  final TextEditingController _customDeviseController = TextEditingController();
   bool _isLoading = false;
 
   final BetService _betService = BetService();
@@ -27,15 +29,9 @@ class _BuildPariScreenState extends State<BuildPariScreen> {
 
   final List<Map<String, String>> _devises = [
     {'code': 'EUR', 'name': 'Euro (€)', 'symbol': '€'},
-    {'code': 'Shooter', 'name': 'Shooter', 'symbol': '🍸'},
     {'code': 'Pinte', 'name': 'Pinte', 'symbol': '🍺'},
-    {'code': 'USD', 'name': 'Dollar américain (\$)', 'symbol': '\$'},
     {'code': 'GBP', 'name': 'Livre sterling (£)', 'symbol': '£'},
     {'code': 'CHF', 'name': 'Franc suisse (CHF)', 'symbol': 'CHF'},
-    {'code': 'JPY', 'name': 'Yen japonais (¥)', 'symbol': '¥'},
-    {'code': 'CAD', 'name': 'Dollar canadien (CAD)', 'symbol': 'CAD'},
-    {'code': 'AUD', 'name': 'Dollar australien (AUD)', 'symbol': 'AUD'},
-    {'code': 'CNY', 'name': 'Yuan chinois (¥)', 'symbol': '¥'},
     {'code': 'OTHER', 'name': 'Autre devise', 'symbol': ''},
   ];
 
@@ -43,6 +39,8 @@ class _BuildPariScreenState extends State<BuildPariScreen> {
   void dispose() {
     _nomController.dispose();
     _descriptionController.dispose();
+    _customThemeController.dispose();
+    _customDeviseController.dispose();
     super.dispose();
   }
 
@@ -130,11 +128,41 @@ class _BuildPariScreenState extends State<BuildPariScreen> {
                           
                           // Thème
                           _buildThemeSelector(),
+                          if (_selectedTheme == 'Autre')
+                            Padding(
+                              padding: const EdgeInsets.only(top: 12.0),
+                              child: _buildInputField(
+                                controller: _customThemeController,
+                                label: 'Thème personnalisé',
+                                hint: 'Entrez votre thème',
+                                validator: (value) {
+                                  if (_selectedTheme == 'Autre' && (value == null || value.isEmpty)) {
+                                    return 'Veuillez saisir un thème personnalisé';
+                                  }
+                                  return null;
+                                },
+                              ),
+                            ),
                           
                           SizedBox(height: 20),
                           
                           // Devise
                           _buildDeviseSelector(),
+                          if (_selectedDevise == 'OTHER')
+                            Padding(
+                              padding: const EdgeInsets.only(top: 12.0),
+                              child: _buildInputField(
+                                controller: _customDeviseController,
+                                label: 'Devise personnalisée',
+                                hint: 'Entrez votre devise',
+                                validator: (value) {
+                                  if (_selectedDevise == 'OTHER' && (value == null || value.isEmpty)) {
+                                    return 'Veuillez saisir une devise personnalisée';
+                                  }
+                                  return null;
+                                },
+                              ),
+                            ),
                           
                           // Espace flexible qui s'adapte
                           Expanded(
@@ -401,17 +429,31 @@ class _BuildPariScreenState extends State<BuildPariScreen> {
     });
 
     try {
-      // Récupérer les informations de la devise sélectionnée
-      Map<String, String> deviseInfo = _devises.firstWhere(
-        (devise) => devise['code'] == _selectedDevise,
-        orElse: () => {'code': 'EUR', 'name': 'Euro (€)', 'symbol': '€'},
-      );
+      // Déterminer le thème à utiliser
+      String themeToUse = _selectedTheme == 'Autre'
+          ? _customThemeController.text.trim()
+          : _selectedTheme;
+
+      // Déterminer la devise à utiliser
+      Map<String, String> deviseInfo;
+      if (_selectedDevise == 'OTHER') {
+        deviseInfo = {
+          'code': 'OTHER',
+          'name': _customDeviseController.text.trim(),
+          'symbol': '',
+        };
+      } else {
+        deviseInfo = _devises.firstWhere(
+          (devise) => devise['code'] == _selectedDevise,
+          orElse: () => {'code': 'EUR', 'name': 'Euro (€)', 'symbol': '€'},
+        );
+      }
 
       // Création du pari via le service
       String betId = await _betService.createBet(
         nom: _nomController.text.trim(),
         description: _descriptionController.text.trim(),
-        theme: _selectedTheme,
+        theme: themeToUse,
         devise: 0.0,
       );
 
