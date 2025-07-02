@@ -103,10 +103,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         // Section Liste d'amis
                         _buildFriendsSection(),
                         const SizedBox(height: 24),
-                        
-                        // Section Historique des paris
-                        _buildBetsHistorySection(),
-                        const SizedBox(height: 32),
                       ],
                     ),
                   ),
@@ -573,147 +569,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  Widget _buildBetsHistorySection() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _buildSectionTitle('Historique des paris'),
-        const SizedBox(height: 12),
-        Container(
-          decoration: BoxDecoration(
-            color: const Color(0xFF1E2A3C),
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: _buildHistoryContent(),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildHistoryContent() {
-    if (betsHistory.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(32.0),
-          child: Column(
-            children: [
-              const Icon(
-                Icons.history_outlined,
-                color: Colors.white70,
-                size: 48,
-              ),
-              const SizedBox(height: 16),
-              const Text(
-                'Pas encore d\'historique',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'Votre historique de paris apparaîtra ici',
-                style: TextStyle(color: Colors.white70, fontSize: 14),
-                textAlign: TextAlign.center,
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    return Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        children: [
-          ...betsHistory.take(3).map((bet) => Container(
-            margin: const EdgeInsets.only(bottom: 12),
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: const Color(0xFF111827),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: _getStatusColor(bet['status']?.toString() ?? 'pending').withOpacity(0.2),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Icon(
-                    _getStatusIcon(bet['status']?.toString() ?? 'pending'),
-                    color: _getStatusColor(bet['status']?.toString() ?? 'pending'),
-                    size: 20,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        bet['matchName']?.toString() ?? 'Match inconnu',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w500,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: 4),
-                      Row(
-                        children: [
-                          Text(
-                            'Mise: ${(bet['amount'] as num?)?.toStringAsFixed(2) ?? '0.00'}€',
-                            style: const TextStyle(
-                              color: Colors.white70, 
-                              fontSize: 12,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: _getStatusColor(bet['status']?.toString() ?? 'pending'),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Text(
-                              _getStatusText(bet['status']?.toString() ?? 'pending'),
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          )).toList(),
-          
-          if (betsHistory.length > 3)
-            TextButton(
-              onPressed: () {
-                // Navigation vers l'historique complet
-              },
-              child: Text(
-                'Voir tout l\'historique (${betsHistory.length})',
-                style: const TextStyle(color: Color(0xFF00FFAA)),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
   Widget _buildEmptyStatsWidget() {
     return Center(
       child: Padding(
@@ -755,45 +610,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
         color: Colors.white,
       ),
     );
-  }
-
-  Color _getStatusColor(String status) {
-    switch (status.toLowerCase()) {
-      case 'won':
-        return const Color(0xFF10B981);
-      case 'lost':
-        return Colors.red;
-      case 'pending':
-        return Colors.orange;
-      default:
-        return Colors.grey;
-    }
-  }
-
-  IconData _getStatusIcon(String status) {
-    switch (status.toLowerCase()) {
-      case 'won':
-        return Icons.check_circle_outline;
-      case 'lost':
-        return Icons.cancel_outlined;
-      case 'pending':
-        return Icons.timer;
-      default:
-        return Icons.help_outline;
-    }
-  }
-
-  String _getStatusText(String status) {
-    switch (status.toLowerCase()) {
-      case 'won':
-        return 'GAGNÉ';
-      case 'lost':
-        return 'PERDU';
-      case 'pending':
-        return 'EN COURS';
-      default:
-        return 'INCONNU';
-    }
   }
 
   void _showQRCodeDialog() async {
