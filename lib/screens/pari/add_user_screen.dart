@@ -5,7 +5,7 @@ import 'dart:math';
 import '../../services/bet_service.dart';
 
 class AddParticipantsScreen extends StatefulWidget {
-  const AddParticipantsScreen({Key? key}) : super(key: key);
+  const AddParticipantsScreen({super.key});
 
   @override
   State<AddParticipantsScreen> createState() => _AddParticipantsScreenState();
@@ -69,7 +69,7 @@ class _AddParticipantsScreenState extends State<AddParticipantsScreen> {
 
   Future<void> _saveBetCodeToFirebase() async {
     try {
-      final qrData = 'TiPari-${betId}-$betCode';
+      final qrData = 'TiPari-$betId-$betCode';
       
       await _betService.updateBet(betId, {
         'joinCode': betCode,
@@ -77,7 +77,7 @@ class _AddParticipantsScreenState extends State<AddParticipantsScreen> {
         'codeGeneratedAt': DateTime.now().toIso8601String(),
       });
 
-      print('Code et QR enregistrés dans Firebase pour le pari: ${betId}');
+      print('Code et QR enregistrés dans Firebase pour le pari: $betId');
     } catch (e) {
       print('Erreur lors de l\'enregistrement du code: $e');
       throw Exception('Impossible d\'enregistrer le code: $e');
@@ -259,7 +259,7 @@ class _AddParticipantsScreenState extends State<AddParticipantsScreen> {
                                           borderRadius: BorderRadius.circular(16),
                                         ),
                                         child: QrImageView(
-                                          data: 'TiPari-${betId}-$betCode',
+                                          data: 'TiPari-$betId-$betCode',
                                           version: QrVersions.auto,
                                           size: 120,
                                           backgroundColor: Colors.white,

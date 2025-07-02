@@ -489,7 +489,7 @@ class BetService {
       final nameResults = await _firestore
           .collection('bets')
           .where('nom', isGreaterThanOrEqualTo: searchTerm)
-          .where('nom', isLessThanOrEqualTo: searchTerm + '\uf8ff')
+          .where('nom', isLessThanOrEqualTo: '$searchTerm\uf8ff')
           .get();
 
       return nameResults.docs;

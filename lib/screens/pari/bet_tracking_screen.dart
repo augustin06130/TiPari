@@ -5,7 +5,7 @@ import '../../services/bet_service.dart';
 import '../../services/auth_service.dart';
 
 class BetTrackingScreen extends StatefulWidget {
-  const BetTrackingScreen({Key? key}) : super(key: key);
+  const BetTrackingScreen({super.key});
 
   @override
   State<BetTrackingScreen> createState() => _BetTrackingScreenState();
@@ -981,12 +981,12 @@ class _BetTrackingScreenState extends State<BetTrackingScreen> {
                           ],
                         ),
                       );
-                    }).toList(),
+                    }),
                   ],
                 ],
               ),
             );
-          }).toList(),
+          }),
         ],
       ),
     );
@@ -1329,11 +1329,11 @@ class _BetTrackingScreenState extends State<BetTrackingScreen> {
                         ],
                       ),
                     );
-                  }).toList(),
+                  }),
                 ],
               ),
             );
-          }).toList(),
+          }),
           const SizedBox(height: 16),
           Container(
             padding: const EdgeInsets.all(12),

@@ -7,7 +7,7 @@ import '../../services/auth_service.dart';
 import 'dart:async'; // Ajout pour Timer
 
 class BetSummaryScreen extends StatefulWidget {
-  const BetSummaryScreen({Key? key}) : super(key: key);
+  const BetSummaryScreen({super.key});
 
   @override
   State<BetSummaryScreen> createState() => _BetSummaryScreenState();
@@ -39,7 +39,7 @@ class _BetSummaryScreenState extends State<BetSummaryScreen> {
   bool showEditAmounts = false;
   final TextEditingController _newMiseController = TextEditingController();
   final TextEditingController _newAmountController = TextEditingController();
-  Map<String, TextEditingController> _amountControllers = {};
+  final Map<String, TextEditingController> _amountControllers = {};
 
   // AJOUT : Variables pour l'auto-refresh
   Timer? _refreshTimer;
@@ -583,7 +583,7 @@ class _BetSummaryScreenState extends State<BetSummaryScreen> {
 
     // Vérifier qu'il y a au moins 2 participants (créateur + 1)
     final participants = List<String>.from(betData!['participants'] ?? []);
-    if (participants.length < 1) {
+    if (participants.isEmpty) {
       return {
         'isValid': false,
         'message': 'Il faut au moins 2 participants pour lancer le pari'
@@ -1097,7 +1097,7 @@ class _BetSummaryScreenState extends State<BetSummaryScreen> {
             participantId,
             userNames[participantId] ?? 'Participant',
           );
-        }).toList(),
+        }),
       ],
     );
   }
@@ -1394,7 +1394,7 @@ class _BetSummaryScreenState extends State<BetSummaryScreen> {
                   ],
                 ),
               );
-            }).toList(),
+            }),
             if (isCurrentUser && showEditAmounts && !_isBetClosed()) ...[
               const SizedBox(height: 8),
               ElevatedButton(
@@ -1519,7 +1519,7 @@ class _BetSummaryScreenState extends State<BetSummaryScreen> {
                 decoration: InputDecoration(
                   hintText: 'Montant (optionnel)',
                   hintStyle: const TextStyle(color: Color(0xFF9CA3AF)),
-                  prefixText: '$currencySymbol',
+                  prefixText: currencySymbol,
                   prefixStyle: const TextStyle(color: Color(0xFF10B981)),
                   border: const OutlineInputBorder(),
                   enabledBorder: const OutlineInputBorder(
@@ -1782,7 +1782,7 @@ class _BetSummaryScreenState extends State<BetSummaryScreen> {
                     ),
                   ),
                 );
-              }).toList(),
+              }),
             ],
           );
         },

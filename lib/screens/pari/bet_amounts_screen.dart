@@ -3,7 +3,7 @@ import 'package:flutter/services.dart';
 import '../../services/bet_service.dart';
 
 class BetAmountScreen extends StatefulWidget {
-  const BetAmountScreen({Key? key}) : super(key: key);
+  const BetAmountScreen({super.key});
 
   @override
   State<BetAmountScreen> createState() => _BetAmountScreenState();
@@ -343,7 +343,7 @@ class _BetAmountScreenState extends State<BetAmountScreen> {
                                           ),
                                         ),
                                       );
-                                    }).toList(),
+                                    }),
                                   ],
                                 ),
                               ),

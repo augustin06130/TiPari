@@ -4,7 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../background/background_widget.dart'; // Assure-toi d'importer le bon fichier
 
 class RegisterScreen extends StatefulWidget {
-  const RegisterScreen({Key? key}) : super(key: key);
+  const RegisterScreen({super.key});
 
   @override
   State<RegisterScreen> createState() => _RegisterScreenState();

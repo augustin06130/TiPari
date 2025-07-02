@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import '../../services/bet_service.dart';
 
 class BuildPariScreen extends StatefulWidget {
+  const BuildPariScreen({super.key});
+
   @override
   _BuildPariScreenState createState() => _BuildPariScreenState();
 }
@@ -170,7 +172,7 @@ class _BuildPariScreenState extends State<BuildPariScreen> {
                           ),
                           
                           // Bouton Suivant
-                          Container(
+                          SizedBox(
                             height: 56,
                             child: ElevatedButton(
                               onPressed: _isLoading ? null : () {
@@ -376,7 +378,7 @@ class _BuildPariScreenState extends State<BuildPariScreen> {
                   value: devise['code'],
                   child: Row(
                     children: [
-                      Container(
+                      SizedBox(
                         width: 40,
                         child: Text(
                           devise['symbol']!,

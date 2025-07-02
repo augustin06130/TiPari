@@ -5,7 +5,7 @@ import '../../services/bet_service.dart';
 import '../../services/auth_service.dart';
 
 class JoinBetScreen extends StatefulWidget {
-  const JoinBetScreen({Key? key}) : super(key: key);
+  const JoinBetScreen({super.key});
 
   @override
   State<JoinBetScreen> createState() => _JoinBetScreenState();

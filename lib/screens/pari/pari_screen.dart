@@ -3,7 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../services/bet_service.dart';
 
 class BetSubjectScreen extends StatefulWidget {
-  const BetSubjectScreen({Key? key}) : super(key: key);
+  const BetSubjectScreen({super.key});
 
   @override
   State<BetSubjectScreen> createState() => _BetSubjectScreenState();
@@ -589,7 +589,7 @@ class _BetSubjectScreenState extends State<BetSubjectScreen> {
                                             ),
                                           ],
                                         ),
-                                      )).toList(),
+                                      )),
                                     ],
                                   ),
                                 ),

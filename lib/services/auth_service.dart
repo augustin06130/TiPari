@@ -42,7 +42,7 @@ class AuthService {
       return userCredential;
     } on FirebaseAuthException catch (e) {
       print('Erreur FirebaseAuth: ${e.code} - ${e.message}'); // Debug
-      throw e;
+      rethrow;
     } catch (e) {
       print('Erreur générale: $e'); // Debug
       throw Exception('Erreur lors de l\'inscription: $e');
@@ -103,7 +103,7 @@ class AuthService {
 
       return userCredential;
     } on FirebaseAuthException catch (e) {
-      throw e;
+      rethrow;
     } catch (e) {
       throw Exception('Erreur lors de la connexion: $e');
     }
@@ -164,7 +164,7 @@ class AuthService {
     try {
       await _auth.sendPasswordResetEmail(email: email);
     } on FirebaseAuthException catch (e) {
-      throw e;
+      rethrow;
     } catch (e) {
       throw Exception('Erreur lors de la réinitialisation: $e');
     }
@@ -441,7 +441,7 @@ class AuthService {
       });
     } catch (e) {
       print('Erreur lors de la sauvegarde de l\'historique synchronisé: $e');
-      throw e;
+      rethrow;
     }
   }
 
@@ -595,81 +595,4 @@ class AuthService {
       throw Exception('Erreur lors de la suppression de l\'historique: $e');
     }
   }
-
-
-  // Future<void> removeUserFromBet(String uid, String betId) async {
-  //   try {
-  //     final betRef = _firestore.collection('bets').doc(betId);
-
-  //     await _firestore.runTransaction((transaction) async {
-  //       final betDoc = await transaction.get(betRef);
-
-  //       if (!betDoc.exists) return;
-
-  //       final data = betDoc.data() as Map<String, dynamic>;
-
-  //       final updates = <String, dynamic>{};
-
-  //       if (data['creatorUid'] == uid) {
-  //         updates['creatorUid'] = null; // ou tu peux choisir de supprimer le pari entier
-  //       }
-
-  //       // Exemple : participants est une liste d'UIDs
-  //       if (data['participants'] != null) {
-  //         List<dynamic> participants = List.from(data['participants']);
-  //         participants.remove(uid);
-  //         updates['participants'] = participants;
-  //       }
-
-  //       if (data['participantNames'] != null) {
-  //         List<dynamic> participantNames = List.from(data['participantNames']);
-  //         participantNames.remove(uid);
-  //         updates['participantNames'] = participantNames;
-  //       }
-
-  //       if (data['mise'] != null && data['mise'] is List) {
-  //         List<Map<String, dynamic>> mises = List<Map<String, dynamic>>.from(data['mise']);
-
-  //         // Supprime les mises créées par l'utilisateur
-  //         mises.removeWhere((mise) => mise['createdBy'] == uid);
-
-  //         transaction.update(betRef, {
-  //           'mise': mises,
-  //           'updatedAt': FieldValue.serverTimestamp(),
-  //         });
-
-  //         print('Toutes les mises créées par l\'utilisateur ont été supprimées.');
-  //       }
-
-  //       if (data['userMiseAmounts'] != null) {
-  //         List<dynamic> userMiseAmounts = List.from(data['userMiseAmounts']);
-  //         userMiseAmounts.remove(uid);
-  //         updates['userMiseAmounts'] = userMiseAmounts;
-  //       }
-
-  //       if (data['userMiseChoices'] != null) {
-  //         List<dynamic> userMiseChoices = List.from(data['userMiseChoices']);
-  //         userMiseChoices.remove(uid);
-  //         updates['userMiseChoices'] = userMiseChoices;
-  //       }
-
-  //       if (data['userTotals'] != null) {
-  //         List<dynamic> userTotals = List.from(data['userTotals']);
-  //         userTotals.remove(uid);
-  //         updates['userTotals'] = userTotals;
-  //       }
-
-  //       // Marquer la mise à jour
-  //       updates['updatedAt'] = FieldValue.serverTimestamp();
-
-  //       // Appliquer la mise à jour
-  //       transaction.update(betRef, updates);
-
-  //       print('Utilisateur supprimé du pari');
-  //     });
-  //   } catch (e) {
-  //     throw Exception('Erreur lors de la suppression de l\'utilisateur dans le pari: $e');
-  //   }
-  // }
-
 }

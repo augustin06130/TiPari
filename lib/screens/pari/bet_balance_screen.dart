@@ -5,7 +5,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../services/bet_service.dart';
 
 class BetBalanceScreen extends StatefulWidget {
-  const BetBalanceScreen({Key? key}) : super(key: key);
+  const BetBalanceScreen({super.key});
 
   @override
   State<BetBalanceScreen> createState() => _BetBalanceScreenState();
@@ -137,9 +137,9 @@ class _BetBalanceScreenState extends State<BetBalanceScreen> {
       if (finalBalances.isNotEmpty) {
         finalBalances.forEach((debtorId, debts) {
           userIds.add(debtorId);
-          debts.keys.forEach((creditorId) {
+          for (var creditorId in debts.keys) {
             userIds.add(creditorId);
-          });
+          }
         });
       }
       
@@ -992,11 +992,11 @@ class _BetBalanceScreenState extends State<BetBalanceScreen> {
                         ],
                       ),
                     );
-                  }).toList(),
+                  }),
                 ],
               ),
             );
-          }).toList(),
+          }),
         ],
       ),
     );
@@ -1084,7 +1084,7 @@ class _BetBalanceScreenState extends State<BetBalanceScreen> {
                   ],
                 ),
               );
-            }).toList(),
+            }),
             const SizedBox(height: 16),
           ],
           
@@ -1137,7 +1137,7 @@ class _BetBalanceScreenState extends State<BetBalanceScreen> {
                   ],
                 ),
               );
-            }).toList(),
+            }),
           ],
           
           if (debtors.isEmpty && creditors.isEmpty) ...[
