@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '/services/settings_service.dart';
-import '/services/auth_service.dart'; // Votre service d'authentification existant
+import '/services/auth_service.dart';
+import '/background/background_widget.dart';
 
 class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({super.key});
+  const SettingsScreen({Key? key}) : super(key: key);
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -51,9 +52,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ]);
 
       setState(() {
-        userData = results[0];
+        userData = results[0] as Map<String, dynamic>;
         notificationSettings = results[1] as Map<String, bool>;
-        bettingPreferences = results[2];
+        bettingPreferences = results[2] as Map<String, dynamic>;
         
         // Remplir les controllers
         _nameController.text = userData['name'] ?? '';
@@ -71,57 +72,79 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF1E1E1E),
-      appBar: AppBar(
-        backgroundColor: const Color(0xFF1E1E1E),
-        elevation: 0,
-        leading: IconButton(
-          onPressed: () => Navigator.pop(context),
-          icon: const Icon(Icons.arrow_back, color: Colors.white, size: 28),
-        ),
-        title: const Text(
-          'Paramètres',
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: 24,
-            fontWeight: FontWeight.bold,
+      body: RefreshIndicator(
+        onRefresh: _loadSettings,
+        color: const Color(0xFF00FFAA),
+        backgroundColor: const Color(0xFF1E2A3C),
+        child: BackgroundWidget(
+          child: SafeArea(
+            child: isLoading
+                ? const Center(
+                    child: CircularProgressIndicator(color: Color(0xFF00FFAA)),
+                  )
+                : SingleChildScrollView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // Header
+                        _buildHeader(),
+                        const SizedBox(height: 24),
+
+                        // Section Profil
+                        _buildProfileSection(),
+                        const SizedBox(height: 24),
+
+                        // Section Notifications
+                        _buildNotificationSection(),
+                        const SizedBox(height: 24),
+
+                        // Section Sécurité
+                        _buildSecuritySection(),
+                        const SizedBox(height: 24),
+
+                        // Section Données et Confidentialité
+                        _buildDataSection(),
+                        const SizedBox(height: 24),
+
+                        // Section Compte
+                        _buildAccountSection(),
+                        const SizedBox(height: 32),
+                      ],
+                    ),
+                  ),
           ),
         ),
-        centerTitle: true,
       ),
-      body: isLoading
-          ? const Center(
-              child: CircularProgressIndicator(color: Color(0xFF00D4AA)),
-            )
-          : SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                children: [
-                  // Section Profil
-                  _buildProfileSection(),
-                  const SizedBox(height: 20),
+    );
+  }
 
-                  // Section Notifications
-                  _buildNotificationSection(),
-                  const SizedBox(height: 20),
-
-                  // Section Préférences de Paris
-                  _buildBettingPreferencesSection(),
-                  const SizedBox(height: 20),
-
-                  // Section Sécurité
-                  _buildSecuritySection(),
-                  const SizedBox(height: 20),
-
-                  // Section Données et Confidentialité
-                  _buildDataSection(),
-                  const SizedBox(height: 20),
-
-                  // Section Compte
-                  _buildAccountSection(),
-                ],
+  Widget _buildHeader() {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Paramètres',
+                style: TextStyle(
+                  fontSize: 24,
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
-            ),
+            ],
+          ),
+        ),
+        IconButton(
+          onPressed: () => Navigator.pop(context),
+          icon: const Icon(Icons.arrow_back, color: Colors.white, size: 28),
+          tooltip: 'Retour',
+        ),
+      ],
     );
   }
 
@@ -130,21 +153,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
       width: double.infinity,
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: const Color(0xFF2A2A2A),
-        borderRadius: BorderRadius.circular(15),
-        border: Border.all(color: const Color(0xFF00D4AA), width: 2),
+        color: const Color(0xFF1E2A3C),
+        borderRadius: BorderRadius.circular(16),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Profil',
-            style: TextStyle(
-              color: Color(0xFF00D4AA),
-              fontSize: 20,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
+          _buildSectionTitle('Profil'),
           const SizedBox(height: 20),
 
           // Nom
@@ -177,18 +192,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
           Container(
             padding: const EdgeInsets.all(15),
             decoration: BoxDecoration(
-              color: const Color(0xFF1E1E1E),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: Colors.grey.withOpacity(0.3)),
+              color: const Color(0xFF111827),
+              borderRadius: BorderRadius.circular(12),
             ),
             child: Row(
               children: [
-                const Icon(Icons.email, color: Colors.grey),
-                const SizedBox(width: 10),
+                const Icon(Icons.email, color: Colors.white54),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Text(
                     userData['email'] ?? 'Email non disponible',
-                    style: const TextStyle(color: Colors.grey, fontSize: 16),
+                    style: const TextStyle(color: Colors.white54, fontSize: 16),
                   ),
                 ),
               ],
@@ -202,16 +216,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
             child: ElevatedButton(
               onPressed: _saveProfile,
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF00D4AA),
+                backgroundColor: const Color(0xFF00FFAA),
+                foregroundColor: Colors.black,
                 padding: const EdgeInsets.symmetric(vertical: 15),
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(12),
                 ),
               ),
               child: const Text(
                 'Sauvegarder le profil',
                 style: TextStyle(
-                  color: Colors.white,
                   fontSize: 16,
                   fontWeight: FontWeight.bold,
                 ),
@@ -228,21 +242,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
       width: double.infinity,
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: const Color(0xFF2A2A2A),
-        borderRadius: BorderRadius.circular(15),
-        border: Border.all(color: const Color(0xFF00D4AA), width: 2),
+        color: const Color(0xFF1E2A3C),
+        borderRadius: BorderRadius.circular(16),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Notifications',
-            style: TextStyle(
-              color: Color(0xFF00D4AA),
-              fontSize: 20,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
+          _buildSectionTitle('Notifications'),
           const SizedBox(height: 20),
 
           _buildSwitchTile(
@@ -297,99 +303,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  Widget _buildBettingPreferencesSection() {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: const Color(0xFF2A2A2A),
-        borderRadius: BorderRadius.circular(15),
-        border: Border.all(color: const Color(0xFF00D4AA), width: 2),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            'Préférences de Paris',
-            style: TextStyle(
-              color: Color(0xFF00D4AA),
-              fontSize: 20,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const SizedBox(height: 20),
-
-          // Mise par défaut
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text(
-                'Mise par défaut',
-                style: TextStyle(color: Colors.white, fontSize: 16),
-              ),
-              Row(
-                children: [
-                  Text(
-                    '${bettingPreferences['defaultBetAmount']?.toStringAsFixed(0) ?? '10'}€',
-                    style: const TextStyle(color: Color(0xFF00D4AA), fontSize: 16),
-                  ),
-                  IconButton(
-                    onPressed: _showBetAmountDialog,
-                    icon: const Icon(Icons.edit, color: Color(0xFF00D4AA)),
-                  ),
-                ],
-              ),
-            ],
-          ),
-
-          _buildSwitchTile(
-            title: 'Confirmation automatique',
-            subtitle: 'Confirmer automatiquement les paris',
-            value: bettingPreferences['autoConfirmBets'] ?? false,
-            onChanged: (value) {
-              setState(() {
-                bettingPreferences['autoConfirmBets'] = value;
-              });
-              _saveBettingPreferences();
-            },
-          ),
-
-          _buildSwitchTile(
-            title: 'Afficher changements de cotes',
-            subtitle: 'Notifications lors des changements de cotes',
-            value: bettingPreferences['showOddsChanges'] ?? true,
-            onChanged: (value) {
-              setState(() {
-                bettingPreferences['showOddsChanges'] = value;
-              });
-              _saveBettingPreferences();
-            },
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _buildSecuritySection() {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: const Color(0xFF2A2A2A),
-        borderRadius: BorderRadius.circular(15),
-        border: Border.all(color: const Color(0xFF00D4AA), width: 2),
+        color: const Color(0xFF1E2A3C),
+        borderRadius: BorderRadius.circular(16),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Sécurité',
-            style: TextStyle(
-              color: Color(0xFF00D4AA),
-              fontSize: 20,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
+          _buildSectionTitle('Sécurité'),
           const SizedBox(height: 20),
 
           _buildSettingsTile(
@@ -417,21 +342,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
       width: double.infinity,
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: const Color(0xFF2A2A2A),
-        borderRadius: BorderRadius.circular(15),
-        border: Border.all(color: const Color(0xFF00D4AA), width: 2),
+        color: const Color(0xFF1E2A3C),
+        borderRadius: BorderRadius.circular(16),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Données et Confidentialité',
-            style: TextStyle(
-              color: Color(0xFF00D4AA),
-              fontSize: 20,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
+          _buildSectionTitle('Données et Confidentialité'),
           const SizedBox(height: 20),
 
           _buildSettingsTile(
@@ -462,42 +379,112 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Widget _buildAccountSection() {
+    final user = _auth.currentUser;
+    final bool isAnonymous = user?.isAnonymous ?? false;
+    
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: const Color(0xFF2A2A2A),
-        borderRadius: BorderRadius.circular(15),
-        border: Border.all(color: Colors.red, width: 2),
+        color: const Color(0xFF1E2A3C),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: isAnonymous ? const Color(0xFF00FFAA).withOpacity(0.3) : Colors.red.withOpacity(0.3), 
+          width: 1
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
+          Text(
             'Compte',
             style: TextStyle(
-              color: Colors.red,
+              color: isAnonymous ? const Color(0xFF00FFAA) : Colors.red.shade300,
               fontSize: 20,
               fontWeight: FontWeight.bold,
             ),
           ),
           const SizedBox(height: 20),
 
+          // Section pour compte anonyme
+          if (isAnonymous) ...[
+            // Message d'information pour compte anonyme
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: const Color(0xFF00FFAA).withOpacity(0.1),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFF00FFAA).withOpacity(0.3)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.info_outline, color: Color(0xFF00FFAA)),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Compte temporaire',
+                          style: TextStyle(
+                            color: Color(0xFF00FFAA),
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        const Text(
+                          'Créez un compte permanent pour sauvegarder vos données définitivement.',
+                          style: TextStyle(color: Colors.white70, fontSize: 14),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+
+            // Bouton créer un compte permanent
+            _buildSettingsTile(
+              title: 'Créer un compte permanent',
+              subtitle: 'Sauvegarder vos données avec email et mot de passe',
+              icon: Icons.account_circle_outlined,
+              onTap: _showCreateAccountDialog,
+              textColor: const Color(0xFF00FFAA),
+            ),
+
+            const Divider(color: Colors.white24, height: 32),
+          ],
+
+          // Actions communes
           _buildSettingsTile(
             title: 'Se déconnecter',
-            subtitle: 'Déconnexion de votre compte',
+            subtitle: isAnonymous 
+                ? 'Supprimer les données temporaires' 
+                : 'Déconnexion de votre compte',
             icon: Icons.logout,
             onTap: _logout,
             textColor: Colors.orange,
           ),
 
-          _buildSettingsTile(
-            title: 'Supprimer le compte',
-            subtitle: 'Suppression définitive de votre compte',
-            icon: Icons.delete_forever,
-            onTap: _showDeleteAccountDialog,
-            textColor: Colors.red,
-          ),
+          if (!isAnonymous)
+            _buildSettingsTile(
+              title: 'Supprimer le compte',
+              subtitle: 'Suppression définitive de votre compte',
+              icon: Icons.delete_forever,
+              onTap: _showDeleteAccountDialog,
+              textColor: Colors.red,
+            ),
+
+          if (isAnonymous)
+            _buildSettingsTile(
+              title: 'Supprimer les données',
+              subtitle: 'Supprimer définitivement toutes les données temporaires',
+              icon: Icons.delete_forever,
+              onTap: _showDeleteAnonymousDataDialog,
+              textColor: Colors.red,
+            ),
         ],
       ),
     );
@@ -518,20 +505,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
       decoration: InputDecoration(
         labelText: label,
         labelStyle: const TextStyle(color: Colors.white70),
-        prefixIcon: Icon(icon, color: const Color(0xFF00D4AA)),
+        prefixIcon: Icon(icon, color: const Color(0xFF00FFAA)),
         filled: true,
-        fillColor: const Color(0xFF1E1E1E),
+        fillColor: const Color(0xFF111827),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: BorderSide(color: const Color(0xFF00D4AA).withOpacity(0.3)),
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide.none,
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: BorderSide(color: const Color(0xFF00D4AA).withOpacity(0.3)),
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide.none,
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: Color(0xFF00D4AA)),
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: Color(0xFF00FFAA)),
         ),
       ),
     );
@@ -544,7 +531,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
     required ValueChanged<bool> onChanged,
   }) {
     return Container(
-      margin: const EdgeInsets.only(bottom: 10),
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFF111827),
+        borderRadius: BorderRadius.circular(12),
+      ),
       child: Row(
         children: [
           Expanded(
@@ -559,11 +551,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     fontWeight: FontWeight.w500,
                   ),
                 ),
-                const SizedBox(height: 2),
+                const SizedBox(height: 4),
                 Text(
                   subtitle,
-                  style: TextStyle(
-                    color: Colors.white.withOpacity(0.7),
+                  style: const TextStyle(
+                    color: Colors.white70,
                     fontSize: 14,
                   ),
                 ),
@@ -573,9 +565,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
           Switch(
             value: value,
             onChanged: onChanged,
-            activeColor: const Color(0xFF00D4AA),
-            inactiveThumbColor: Colors.grey,
-            inactiveTrackColor: Colors.grey.withOpacity(0.3),
+            activeColor: const Color(0xFF00FFAA),
+            inactiveThumbColor: Colors.white54,
+            inactiveTrackColor: Colors.white24,
           ),
         ],
       ),
@@ -590,30 +582,64 @@ class _SettingsScreenState extends State<SettingsScreen> {
     Color? textColor,
   }) {
     return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      child: ListTile(
-        leading: Icon(icon, color: textColor ?? const Color(0xFF00D4AA)),
-        title: Text(
-          title,
-          style: TextStyle(
-            color: textColor ?? Colors.white,
-            fontSize: 16,
-            fontWeight: FontWeight.w500,
+      margin: const EdgeInsets.only(bottom: 12),
+      decoration: BoxDecoration(
+        color: const Color(0xFF111827),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              children: [
+                Icon(icon, color: textColor ?? const Color(0xFF00FFAA)),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: TextStyle(
+                          color: textColor ?? Colors.white,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        subtitle,
+                        style: const TextStyle(
+                          color: Colors.white70,
+                          fontSize: 14,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(
+                  Icons.chevron_right,
+                  color: textColor ?? const Color(0xFF00FFAA),
+                ),
+              ],
+            ),
           ),
         ),
-        subtitle: Text(
-          subtitle,
-          style: TextStyle(
-            color: Colors.white.withOpacity(0.7),
-            fontSize: 14,
-          ),
-        ),
-        trailing: Icon(
-          Icons.chevron_right,
-          color: textColor ?? const Color(0xFF00D4AA),
-        ),
-        onTap: onTap,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 0),
+      ),
+    );
+  }
+
+  Widget _buildSectionTitle(String title) {
+    return Text(
+      title,
+      style: const TextStyle(
+        fontSize: 20,
+        fontWeight: FontWeight.bold,
+        color: Colors.white,
       ),
     );
   }
@@ -645,76 +671,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
-  Future<void> _saveBettingPreferences() async {
-    try {
-      await _settingsService.saveBettingPreferences(
-        defaultBetAmount: bettingPreferences['defaultBetAmount'],
-        autoConfirmBets: bettingPreferences['autoConfirmBets'],
-        showOddsChanges: bettingPreferences['showOddsChanges'],
-        defaultBetType: bettingPreferences['defaultBetType'],
-      );
-    } catch (e) {
-      _showErrorSnackBar('Erreur: $e');
-    }
-  }
-
-  void _showBetAmountDialog() {
-    final TextEditingController amountController = TextEditingController(
-      text: bettingPreferences['defaultBetAmount']?.toString() ?? '10',
-    );
-
-    showDialog(
-      context: context,
-      builder: (BuildContext context) {
-        return AlertDialog(
-          backgroundColor: const Color(0xFF2A2A2A),
-          title: const Text(
-            'Mise par défaut',
-            style: TextStyle(color: Colors.white),
-          ),
-          content: TextField(
-            controller: amountController,
-            keyboardType: TextInputType.number,
-            style: const TextStyle(color: Colors.white),
-            decoration: InputDecoration(
-              hintText: 'Montant en euros',
-              hintStyle: TextStyle(color: Colors.white.withOpacity(0.5)),
-              suffixText: '€',
-              suffixStyle: const TextStyle(color: Color(0xFF00D4AA)),
-              enabledBorder: const UnderlineInputBorder(
-                borderSide: BorderSide(color: Color(0xFF00D4AA)),
-              ),
-              focusedBorder: const UnderlineInputBorder(
-                borderSide: BorderSide(color: Color(0xFF00D4AA)),
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Annuler', style: TextStyle(color: Colors.white70)),
-            ),
-            TextButton(
-              onPressed: () {
-                final amount = double.tryParse(amountController.text);
-                if (amount != null && amount > 0) {
-                  setState(() {
-                    bettingPreferences['defaultBetAmount'] = amount;
-                  });
-                  _saveBettingPreferences();
-                  Navigator.pop(context);
-                } else {
-                  _showErrorSnackBar('Montant invalide');
-                }
-              },
-              child: const Text('Sauvegarder', style: TextStyle(color: Color(0xFF00D4AA))),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
   void _showChangePasswordDialog() {
     final TextEditingController currentPasswordController = TextEditingController();
     final TextEditingController newPasswordController = TextEditingController();
@@ -724,7 +680,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       context: context,
       builder: (BuildContext context) {
         return AlertDialog(
-          backgroundColor: const Color(0xFF2A2A2A),
+          backgroundColor: const Color(0xFF1E2A3C),
           title: const Text(
             'Changer le mot de passe',
             style: TextStyle(color: Colors.white),
@@ -740,10 +696,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   hintText: 'Mot de passe actuel',
                   hintStyle: TextStyle(color: Colors.white.withOpacity(0.5)),
                   enabledBorder: const UnderlineInputBorder(
-                    borderSide: BorderSide(color: Color(0xFF00D4AA)),
+                    borderSide: BorderSide(color: Color(0xFF00FFAA)),
                   ),
                   focusedBorder: const UnderlineInputBorder(
-                    borderSide: BorderSide(color: Color(0xFF00D4AA)),
+                    borderSide: BorderSide(color: Color(0xFF00FFAA)),
                   ),
                 ),
               ),
@@ -756,10 +712,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   hintText: 'Nouveau mot de passe',
                   hintStyle: TextStyle(color: Colors.white.withOpacity(0.5)),
                   enabledBorder: const UnderlineInputBorder(
-                    borderSide: BorderSide(color: Color(0xFF00D4AA)),
+                    borderSide: BorderSide(color: Color(0xFF00FFAA)),
                   ),
                   focusedBorder: const UnderlineInputBorder(
-                    borderSide: BorderSide(color: Color(0xFF00D4AA)),
+                    borderSide: BorderSide(color: Color(0xFF00FFAA)),
                   ),
                 ),
               ),
@@ -772,10 +728,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   hintText: 'Confirmer le nouveau mot de passe',
                   hintStyle: TextStyle(color: Colors.white.withOpacity(0.5)),
                   enabledBorder: const UnderlineInputBorder(
-                    borderSide: BorderSide(color: Color(0xFF00D4AA)),
+                    borderSide: BorderSide(color: Color(0xFF00FFAA)),
                   ),
                   focusedBorder: const UnderlineInputBorder(
-                    borderSide: BorderSide(color: Color(0xFF00D4AA)),
+                    borderSide: BorderSide(color: Color(0xFF00FFAA)),
                   ),
                 ),
               ),
@@ -809,7 +765,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   _showErrorSnackBar('Erreur: $e');
                 }
               },
-              child: const Text('Modifier', style: TextStyle(color: Color(0xFF00D4AA))),
+              child: const Text('Modifier', style: TextStyle(color: Color(0xFF00FFAA))),
             ),
           ],
         );
@@ -824,7 +780,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       context: context,
       builder: (BuildContext context) {
         return AlertDialog(
-          backgroundColor: const Color(0xFF2A2A2A),
+          backgroundColor: const Color(0xFF1E2A3C),
           title: const Text(
             'Supprimer le compte',
             style: TextStyle(color: Colors.red),
@@ -883,12 +839,235 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  void _showCreateAccountDialog() {
+    final TextEditingController emailController = TextEditingController();
+    final TextEditingController passwordController = TextEditingController();
+    final TextEditingController confirmPasswordController = TextEditingController();
+    bool isLoading = false;
+
+    showDialog(
+      context: context,
+      builder: (BuildContext context) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              backgroundColor: const Color(0xFF1E2A3C),
+              title: const Text(
+                'Créer un compte permanent',
+                style: TextStyle(color: Color(0xFF00FFAA)),
+              ),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text(
+                    'Vos données actuelles seront conservées et associées à votre nouveau compte.',
+                    style: TextStyle(color: Colors.white70, fontSize: 14),
+                  ),
+                  const SizedBox(height: 20),
+                  TextField(
+                    controller: emailController,
+                    keyboardType: TextInputType.emailAddress,
+                    style: const TextStyle(color: Colors.white),
+                    decoration: InputDecoration(
+                      hintText: 'Email',
+                      hintStyle: TextStyle(color: Colors.white.withOpacity(0.5)),
+                      prefixIcon: const Icon(Icons.email, color: Color(0xFF00FFAA)),
+                      enabledBorder: const UnderlineInputBorder(
+                        borderSide: BorderSide(color: Color(0xFF00FFAA)),
+                      ),
+                      focusedBorder: const UnderlineInputBorder(
+                        borderSide: BorderSide(color: Color(0xFF00FFAA)),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 15),
+                  TextField(
+                    controller: passwordController,
+                    obscureText: true,
+                    style: const TextStyle(color: Colors.white),
+                    decoration: InputDecoration(
+                      hintText: 'Mot de passe (min. 6 caractères)',
+                      hintStyle: TextStyle(color: Colors.white.withOpacity(0.5)),
+                      prefixIcon: const Icon(Icons.lock, color: Color(0xFF00FFAA)),
+                      enabledBorder: const UnderlineInputBorder(
+                        borderSide: BorderSide(color: Color(0xFF00FFAA)),
+                      ),
+                      focusedBorder: const UnderlineInputBorder(
+                        borderSide: BorderSide(color: Color(0xFF00FFAA)),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 15),
+                  TextField(
+                    controller: confirmPasswordController,
+                    obscureText: true,
+                    style: const TextStyle(color: Colors.white),
+                    decoration: InputDecoration(
+                      hintText: 'Confirmer le mot de passe',
+                      hintStyle: TextStyle(color: Colors.white.withOpacity(0.5)),
+                      prefixIcon: const Icon(Icons.lock_outline, color: Color(0xFF00FFAA)),
+                      enabledBorder: const UnderlineInputBorder(
+                        borderSide: BorderSide(color: Color(0xFF00FFAA)),
+                      ),
+                      focusedBorder: const UnderlineInputBorder(
+                        borderSide: BorderSide(color: Color(0xFF00FFAA)),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: isLoading ? null : () => Navigator.pop(context),
+                  child: const Text('Annuler', style: TextStyle(color: Colors.white70)),
+                ),
+                TextButton(
+                  onPressed: isLoading ? null : () async {
+                    if (emailController.text.trim().isEmpty) {
+                      _showErrorSnackBar('Veuillez entrer un email');
+                      return;
+                    }
+                    
+                    if (passwordController.text.length < 6) {
+                      _showErrorSnackBar('Le mot de passe doit contenir au moins 6 caractères');
+                      return;
+                    }
+                    
+                    if (passwordController.text != confirmPasswordController.text) {
+                      _showErrorSnackBar('Les mots de passe ne correspondent pas');
+                      return;
+                    }
+
+                    setDialogState(() => isLoading = true);
+
+                    try {
+                      await _convertAnonymousToRegular(
+                        emailController.text.trim(),
+                        passwordController.text,
+                      );
+                      Navigator.pop(context);
+                      _showSuccessSnackBar('Compte créé avec succès ! Vos données ont été conservées.');
+                      // Recharger les paramètres pour mettre à jour l'interface
+                      _loadSettings();
+                    } catch (e) {
+                      setDialogState(() => isLoading = false);
+                      _showErrorSnackBar('Erreur: $e');
+                    }
+                  },
+                  child: isLoading 
+                      ? const SizedBox(
+                          width: 16, 
+                          height: 16, 
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2, 
+                            color: Color(0xFF00FFAA),
+                          ),
+                        )
+                      : const Text('Créer le compte', style: TextStyle(color: Color(0xFF00FFAA))),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  void _showDeleteAnonymousDataDialog() {
+    showDialog(
+      context: context,
+      builder: (BuildContext context) {
+        return AlertDialog(
+          backgroundColor: const Color(0xFF1E2A3C),
+          title: const Text(
+            'Supprimer les données',
+            style: TextStyle(color: Colors.red),
+          ),
+          content: const Text(
+            'Êtes-vous sûr de vouloir supprimer toutes vos données temporaires ? Cette action est irréversible.',
+            style: TextStyle(color: Colors.white),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Annuler', style: TextStyle(color: Colors.white70)),
+            ),
+            TextButton(
+              onPressed: () async {
+                Navigator.pop(context);
+                await _deleteAnonymousData();
+              },
+              child: const Text('Supprimer', style: TextStyle(color: Colors.red)),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Future<void> _convertAnonymousToRegular(String email, String password) async {
+    try {
+      final user = _auth.currentUser;
+      if (user == null || !user.isAnonymous) {
+        throw Exception('Aucun compte anonyme trouvé');
+      }
+
+      // Créer les credentials pour la conversion
+      final credential = EmailAuthProvider.credential(email: email, password: password);
+      
+      // Convertir le compte anonyme en compte permanent
+      final userCredential = await user.linkWithCredential(credential);
+      
+      // Mettre à jour le profil avec l'email
+      await _settingsService.updateUserProfile(name: userData['name'] ?? 'Utilisateur');
+      
+      // Mettre à jour les données utilisateur dans Firestore
+      await _settingsService.getUserData(); // Cela créera/mettra à jour le document avec le nouvel email
+      
+      print('✅ Compte anonyme converti avec succès');
+      
+    } catch (e) {
+      print('❌ Erreur lors de la conversion: $e');
+      
+      // Gestion des erreurs spécifiques
+      if (e.toString().contains('email-already-in-use')) {
+        throw Exception('Cet email est déjà utilisé par un autre compte');
+      } else if (e.toString().contains('invalid-email')) {
+        throw Exception('Format d\'email invalide');
+      } else if (e.toString().contains('weak-password')) {
+        throw Exception('Le mot de passe est trop faible');
+      } else {
+        throw Exception('Erreur lors de la création du compte: $e');
+      }
+    }
+  }
+
+  Future<void> _deleteAnonymousData() async {
+    try {
+      final user = _auth.currentUser;
+      if (user != null && user.isAnonymous) {
+        // Supprimer le document Firestore
+        await _settingsService.clearCache();
+        
+        // Supprimer l'utilisateur Firebase Auth
+        await user.delete();
+        
+        // Rediriger vers la page de connexion
+        if (mounted) {
+          Navigator.of(context).pushReplacementNamed('/login');
+        }
+      }
+    } catch (e) {
+      _showErrorSnackBar('Erreur lors de la suppression: $e');
+    }
+  }
+
   Future<void> _logout() async {
     showDialog(
       context: context,
       builder: (BuildContext context) {
         return AlertDialog(
-          backgroundColor: const Color(0xFF2A2A2A),
+          backgroundColor: const Color(0xFF1E2A3C),
           title: const Text(
             'Déconnexion',
             style: TextStyle(color: Colors.white),
@@ -953,7 +1132,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(message),
-        backgroundColor: Colors.green,
+        backgroundColor: const Color(0xFF10B981),
         duration: const Duration(seconds: 2),
       ),
     );
@@ -973,7 +1152,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(message),
-        backgroundColor: const Color(0xFF00D4AA),
+        backgroundColor: const Color(0xFF00FFAA),
         duration: const Duration(seconds: 2),
       ),
     );

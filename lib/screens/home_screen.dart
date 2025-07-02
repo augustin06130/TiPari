@@ -7,6 +7,7 @@ import '../services/auth_service.dart';
 import '../services/bet_service.dart';
 import '../background/background_widget.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import '../services/profile_service.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -40,6 +41,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   bool _isDisposed = false;
   DateTime? _lastUpdate;
   DateTime? _lastSyncCheck;
+
+  String? userName;
+  bool isLoadingUserName = true;
 
   @override
   void initState() {
@@ -237,6 +241,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       statsErrorMessage = null;
       historyErrorMessage = null;
       _lastUpdate = DateTime.now();
+      isLoadingUserName = true;
     });
 
     try {
@@ -245,6 +250,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         _currentUserId = currentUser.uid;
         
         print('🚀 Chargement initial des données pour: ${currentUser.uid}');
+        
+        // Récupérer le nom Firestore
+        final profile = await ProfileService().getUserProfile();
+        setState(() {
+          userName = profile['name'] ?? "Utilisateur";
+          isLoadingUserName = false;
+        });
         
         // ÉTAPE 1: Synchronisation complète avec Firebase
         print('🔄 Synchronisation complète avec Firebase...');
@@ -415,7 +427,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final user = FirebaseAuth.instance.currentUser;
     final bool isAnonymous = user?.isAnonymous ?? false;
-    final String name = isAnonymous ? "Invité" : (user?.displayName ?? "Utilisateur");
+    final String name = isAnonymous
+        ? (userName ?? user?.displayName ?? "Invité")
+        : (!isLoadingUserName ? (userName ?? "Utilisateur") : "...");
 
     return Scaffold(
       body: RefreshIndicator(
@@ -433,20 +447,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   // Header avec indicateur de mise à jour
                   _buildHeader(user, name),
                   
-                  // Email utilisateur
-                  if (!isAnonymous)
-                    Text(
-                      user?.email ?? "Email inconnu",
-                      style: const TextStyle(
-                        fontSize: 16,
-                        color: Colors.white70,
-                      ),
-                    ),
-                  if (isAnonymous)
-                    const Text(
-                      'Connexion anonyme',
-                      style: TextStyle(fontSize: 16, color: Colors.white70),
-                    ),
                   const SizedBox(height: 24),
 
                   // Catégories

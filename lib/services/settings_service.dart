@@ -208,18 +208,30 @@ class SettingsService {
           .doc(user.uid)
           .get();
 
+      Map<String, dynamic> userData;
+      
       if (userDoc.exists) {
-        final data = userDoc.data()!;
-        data['email'] = user.email;
-        return data;
+        userData = userDoc.data()!;
       } else {
-        return {
-          'name': user.displayName ?? '',
-          'email': user.email ?? '',
+        // Créer un profil par défaut
+        userData = {
+          'name': user.displayName ?? 'Utilisateur',
           'bio': '',
           'phone': '',
+          'createdAt': Timestamp.now(),
+          'friends': [],
         };
+        
+        await _firestore
+            .collection('users')
+            .doc(user.uid)
+            .set(userData);
       }
+      
+      // Toujours inclure l'email actuel de Firebase Auth
+      userData['email'] = user.email ?? '';
+      
+      return userData;
     } catch (e) {
       throw Exception('Erreur lors de la récupération des données: $e');
     }
