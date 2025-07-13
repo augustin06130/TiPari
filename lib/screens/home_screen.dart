@@ -22,6 +22,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   
   // Variables pour les statistiques
   int totalBets = 0;
+  int wonBets = 0;
+  int lostBets = 0;
   int activeBets = 0;
   int ongoingBets = 0;
   int completedBets = 0;
@@ -201,35 +203,62 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   // Calculer les statistiques en temps réel depuis Firebase
+  // Future<void> _calculateRealTimeStats(String uid) async {
+  //   try {
+  //     print('📊 Calcul des statistiques en temps réel...');
+      
+  //     final stats = await _betService.getUserRealTimeStats(uid);
+      
+  //     if (!_isDisposed) {
+  //       setState(() {
+  //         totalBets = stats['total'] ?? 0;
+  //         activeBets = stats['active'] ?? 0;
+  //         ongoingBets = stats['ongoing'] ?? 0;
+  //         completedBets = stats['completed'] ?? 0;
+  //         cancelledBets = stats['cancelled'] ?? 0;
+  //         isLoadingStats = false;
+  //         statsErrorMessage = null;
+  //       });
+  //     }
+      
+  //     print('✅ Statistiques calculées: Total=$totalBets, Actifs=$activeBets, En cours=$ongoingBets, Terminés=$completedBets, Annulés=$cancelledBets');
+  //   } catch (e) {
+  //     print('❌ Erreur lors du calcul des statistiques: $e');
+  //     if (!_isDisposed) {
+  //       setState(() {
+  //         isLoadingStats = false;
+  //         statsErrorMessage = 'Erreur lors du calcul des statistiques';
+  //       });
+  //     }
+  //   }
+  // }
+
   Future<void> _calculateRealTimeStats(String uid) async {
-    try {
-      print('📊 Calcul des statistiques en temps réel...');
-      
-      final stats = await _betService.getUserRealTimeStats(uid);
-      
-      if (!_isDisposed) {
-        setState(() {
-          totalBets = stats['total'] ?? 0;
-          activeBets = stats['active'] ?? 0;
-          ongoingBets = stats['ongoing'] ?? 0;
-          completedBets = stats['completed'] ?? 0;
-          cancelledBets = stats['cancelled'] ?? 0;
-          isLoadingStats = false;
-          statsErrorMessage = null;
-        });
-      }
-      
-      print('✅ Statistiques calculées: Total=$totalBets, Actifs=$activeBets, En cours=$ongoingBets, Terminés=$completedBets, Annulés=$cancelledBets');
-    } catch (e) {
-      print('❌ Erreur lors du calcul des statistiques: $e');
-      if (!_isDisposed) {
-        setState(() {
-          isLoadingStats = false;
-          statsErrorMessage = 'Erreur lors du calcul des statistiques';
-        });
-      }
+  try {
+    print('📊 Calcul des statistiques de paris en temps réel...');
+    
+    final stats = await _betService.getUserBettingStats(uid);
+    
+    if (!_isDisposed) {
+      setState(() {
+        totalBets = stats['totalBets'] ?? 0;
+        wonBets = stats['wonBets'] ?? 0;
+        lostBets = stats['lostBets'] ?? 0;
+        isLoadingStats = false;
+        statsErrorMessage = null;
+      });
+    }    
+    print('✅ Statistiques de paris calculées: Total=$totalBets, Gagnés=$wonBets, Perdus=$lostBets');
+  } catch (e) {
+    print('❌ Erreur lors du calcul des statistiques de paris: $e');
+    if (!_isDisposed) {
+      setState(() {
+        isLoadingStats = false;
+        statsErrorMessage = 'Erreur lors du calcul des statistiques de paris';
+      });
     }
   }
+}
 
   // Chargement initial complet des données
   Future<void> _loadUserData() async {
@@ -673,14 +702,33 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   // Widget graphique des statistiques
-  Widget _buildStatsChart() {
-    return Column(
-      children: [
+ Widget _buildStatsChart() {
+  // Calculer le pourcentage de victoires
+  final winRate = totalBets > 0 ? ((wonBets / totalBets) * 100) : 0;
+  
+  // Données pour le graphique en secteurs - utilise wonBets et lostBets
+  final Map<String, double> winLoseDataMap = {
+    if (wonBets > 0) "Victoires": wonBets.toDouble(),
+    if (lostBets > 0) "Défaites": lostBets.toDouble(),
+    if (totalBets == 0) "Aucun pari": 1.0, // Pour afficher quelque chose quand pas de données
+  };
+  
+  // Couleurs pour le graphique win/lose
+  final List<Color> winLoseColorList = [
+    const Color(0xFF00FFAA), // Vert pour les victoires
+    const Color(0xFFEF4444), // Rouge pour les défaites
+    const Color(0xFF6B7280), // Gris pour "aucun pari"
+  ];
+
+  return Column(
+    children: [
+      // Graphique en secteurs
+      if (totalBets > 0)
         PieChart(
-          dataMap: dataMap,
+          dataMap: winLoseDataMap,
           animationDuration: const Duration(milliseconds: 800),
           chartType: ChartType.disc,
-          colorList: colorList,
+          colorList: winLoseColorList,
           chartRadius: MediaQuery.of(context).size.width / 3.5,
           legendOptions: const LegendOptions(
             legendPosition: LegendPosition.bottom,
@@ -694,72 +742,118 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               fontWeight: FontWeight.bold,
             ),
           ),
-        ),
-        const SizedBox(height: 16),
-        
-        // Statistiques principales
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceAround,
-          children: [
-            Column(
-              children: [
-                const Text(
-                  'Total de paris',
-                  style: TextStyle(
-                    color: Colors.white70,
-                    fontSize: 12,
-                  ),
-                ),
-                Text(
-                  '$totalBets',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ],
+        )
+      else
+        // Placeholder quand pas de données
+        Container(
+          width: MediaQuery.of(context).size.width / 3.5,
+          height: MediaQuery.of(context).size.width / 3.5,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: const Color(0xFF374151),
+            border: Border.all(color: const Color(0xFF6B7280)),
+          ),
+          child: const Center(
+            child: Text(
+              'Aucun\npari\nterminé',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: Colors.white70,
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
+              ),
             ),
-            Column(
-              children: [
-                const Text(
-                  'Actifs + En cours',
-                  style: TextStyle(
-                    color: Colors.white70,
-                    fontSize: 12,
-                  ),
-                ),
-                Text(
-                  '${activeBets + ongoingBets}',
-                  style: const TextStyle(
-                    color: Colors.orange,
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ],
-            ),
-          ],
+          ),
         ),
-        
-        // Détails supplémentaires
-        if (totalBets > 0) ...[
-          const SizedBox(height: 12),
-          const Divider(color: Colors.white24),
-          const SizedBox(height: 8),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
+      
+      const SizedBox(height: 16),
+      
+      // Statistiques principales
+      Row(
+        mainAxisAlignment: MainAxisAlignment.spaceAround,
+        children: [
+          Column(
             children: [
-              _buildStatItem('Actifs', activeBets, const Color(0xFF10B981)),
-              _buildStatItem('En cours', ongoingBets, Colors.orange),
-              _buildStatItem('Terminés', completedBets, const Color(0xFF00FFAA)),
-              _buildStatItem('Annulés', cancelledBets, Colors.red),
+              const Text(
+                'Total de paris',
+                style: TextStyle(
+                  color: Colors.white70,
+                  fontSize: 12,
+                ),
+              ),
+              Text(
+                '$totalBets',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ],
+          ),
+          Column(
+            children: [
+              const Text(
+                'Taux de victoire',
+                style: TextStyle(
+                  color: Colors.white70,
+                  fontSize: 12,
+                ),
+              ),
+              Text(
+                '${winRate.toStringAsFixed(1)}%',
+                style: TextStyle(
+                  color: winRate >= 50 ? const Color(0xFF00FFAA) : Colors.orange,
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
             ],
           ),
         ],
+      ),
+      
+      // Détails supplémentaires
+      if (totalBets > 0) ...[
+        const SizedBox(height: 12),
+        const Divider(color: Colors.white24),
+        const SizedBox(height: 8),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceAround,
+          children: [
+            _buildStatItem('Victoires', wonBets, const Color(0xFF00FFAA)),
+            _buildStatItem('Défaites', lostBets, const Color(0xFFEF4444)),
+            _buildStatItem('Ratio W/L', totalBets > 0 ? (wonBets / (lostBets > 0 ? lostBets : 1)).toStringAsFixed(1) : '0.0', Colors.orange),
+          ],
+        ),
       ],
-    );
-  }
+    ],
+  );
+}
+
+// Fonction helper pour les statistiques (à ajouter si elle n'existe pas)
+Widget _buildStatItem(String label, dynamic value, Color color) {
+  return Column(
+    children: [
+      Text(
+        label,
+        style: const TextStyle(
+          color: Colors.white70,
+          fontSize: 10,
+        ),
+      ),
+      const SizedBox(height: 4),
+      Text(
+        value.toString(),
+        style: TextStyle(
+          color: color,
+          fontSize: 14,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
+    ],
+  );
+}
 
   // Widget Section Historique optimisé
   Widget _buildHistorySection() {
@@ -1219,7 +1313,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       arguments: {'betId': betId},
                     ).then((_) => _onReturnFromScreen());
                   } else {
-                    Navigator.pushNamed(
+                    Navigator.pushNamed( 
                       context,
                       '/bet_summary',
                       arguments: {'betId': betId},
@@ -1518,29 +1612,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ),
         ],
       ),
-    );
-  }
-
-  Widget _buildStatItem(String label, int value, Color color) {
-    return Column(
-      children: [
-        Text(
-          label,
-          style: const TextStyle(
-            color: Colors.white70,
-            fontSize: 10,
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          '$value',
-          style: TextStyle(
-            color: color,
-            fontSize: 14,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-      ],
     );
   }
 

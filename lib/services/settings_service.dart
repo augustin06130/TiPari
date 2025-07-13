@@ -19,6 +19,7 @@ class SettingsService {
       Map<String, dynamic> updateData = {};
       
       if (name != null) updateData['name'] = name;
+      if (name != null) updateData['displayName'] = name;
       if (bio != null) updateData['bio'] = bio;
       if (phone != null) updateData['phone'] = phone;
       

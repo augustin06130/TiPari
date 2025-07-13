@@ -207,7 +207,7 @@ class ProfileService {
       throw Exception('Erreur lors de la récupération des amis: $e');
     }
   }
-
+      //TODO: begin generateFriendCode
   // Générer un code ami à 6 chiffres unique pour l'utilisateur
   Future<String> generateFriendCode() async {
     try {

@@ -549,10 +549,6 @@ class _BetTrackingScreenState extends State<BetTrackingScreen> {
                         _buildWinnerSelectionSection(),
                         const SizedBox(height: 16),
                       ],
-                      if (selectedWinningMises.isNotEmpty || _isBetCompleted()) ...[
-                        _buildBalanceCalculations(),
-                        const SizedBox(height: 16),
-                      ],
                       if (!_isBetCompleted() && isCreator && selectedWinningMises.isNotEmpty) ...[
                         _buildCloseButton(),
                       ],
@@ -991,355 +987,118 @@ class _BetTrackingScreenState extends State<BetTrackingScreen> {
       ),
     );
   }
-
-  Widget _buildWinnerSelectionSection() {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: const Color(0xFF1F2937),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.orange),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(Icons.emoji_events, color: Colors.orange, size: 24),
-              const SizedBox(width: 12),
-              const Expanded(
-                child: Text(
-                  'Sélection des mises gagnantes',
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
-              if (selectedWinningMises.isNotEmpty)
-                TextButton(
-                  onPressed: () {
-                    setState(() {
-                      selectedWinningMises.clear();
-                    });
-                  },
-                  child: const Text(
-                    'Effacer',
-                    style: TextStyle(color: Color(0xFF9CA3AF)),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          const Text(
-            'Sélectionnez une ou plusieurs mises gagnantes pour clôturer le pari :',
-            style: TextStyle(
-              fontSize: 14,
-              color: Color(0xFFCBD5E1),
-            ),
-          ),
-          const SizedBox(height: 16),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: availableMises.map((mise) {
-              final miseText = mise['text']?.toString() ?? '';
-              final isSelected = selectedWinningMises.contains(miseText);
-
-              return GestureDetector(
-                onTap: () {
-                  setState(() {
-                    if (isSelected) {
-                      selectedWinningMises.remove(miseText);
-                    } else {
-                      selectedWinningMises.add(miseText);
-                    }
-                  });
-                },
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: isSelected 
-                        ? const Color(0xFF00FFAA)
-                        : const Color(0xFF374151),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(
-                      color: isSelected 
-                          ? const Color(0xFF00FFAA)
-                          : const Color(0xFF6B7280),
-                      width: 2,
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (isSelected)
-                        const Icon(
-                          Icons.check_circle,
-                          color: Colors.white,
-                          size: 16,
-                        ),
-                      if (isSelected) const SizedBox(width: 8),
-                      Text(
-                        miseText,
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: isSelected ? Colors.white : const Color(0xFFCBD5E1),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            }).toList(),
-          ),
-          if (selectedWinningMises.isNotEmpty) ...[
-            const SizedBox(height: 16),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: const Color(0xFF064E3B),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: const Color(0xFF00FFAA)),
-              ),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.info_outline,
-                    color: Color(0xFF00FFAA),
-                    size: 20,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      '${selectedWinningMises.length} mise(s) sélectionnée(s): ${selectedWinningMises.join(", ")}',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: Color(0xFF00FFAA),
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _buildBalanceCalculations() {
-    final rawBalances = _calculateBalances();
-    final finalBalances = _simplifyBalances(rawBalances);
-    
-    // Si le pari est terminé, utiliser les balances sauvegardées
-    final Map<String, Map<String, double>> displayBalances = _isBetCompleted() 
-        ? (betData!['finalBalances'] != null 
-            ? Map<String, Map<String, double>>.from(
-                (betData!['finalBalances'] as Map).map((key, value) => 
-                  MapEntry(key, Map<String, double>.from(value))))
-            : {})
-        : finalBalances;
-
-    if (displayBalances.isEmpty) return Container();
-
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: const Color(0xFF1F2937),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFF00FFAA)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(Icons.calculate, color: Color(0xFF00FFAA), size: 24),
-              const SizedBox(width: 12),
-              Text(
-                _isBetCompleted() ? 'Résultats finaux' : 'Calcul des balances',
-                style: const TextStyle(
+Widget _buildWinnerSelectionSection() {
+  return Container(
+    width: double.infinity,
+    padding: const EdgeInsets.all(20),
+    decoration: BoxDecoration(
+      color: const Color(0xFF1F2937),
+      borderRadius: BorderRadius.circular(16),
+      border: Border.all(color: Colors.orange),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const Icon(Icons.emoji_events, color: Colors.orange, size: 24),
+            const SizedBox(width: 12),
+            const Expanded(
+              child: Text(
+                'Sélection des mises gagnantes',
+                style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.bold,
                   color: Colors.white,
                 ),
               ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          const Text(
-            'Qui doit combien à qui :',
-            style: TextStyle(
-              fontSize: 14,
-              color: Color(0xFFCBD5E1),
-              fontWeight: FontWeight.w500,
             ),
-          ),
-          const SizedBox(height: 16),
-          ...displayBalances.entries.map((entry) {
-            final debtorId = entry.key;
-            final debts = entry.value;
-            final debtorName = _getUserDisplayName(debtorId);
-
-            if (debts.isEmpty) return Container();
-
-            return Container(
-              margin: const EdgeInsets.only(bottom: 12),
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: const Color(0xFF374151),
-                borderRadius: BorderRadius.circular(12),
-                border: debtorId == currentUserId 
-                    ? Border.all(color: const Color(0xFF3B82F6), width: 2)
-                    : Border.all(color: const Color(0xFF6B7280)),
+            if (selectedWinningMises.isNotEmpty)
+              TextButton(
+                onPressed: () {
+                  setState(() {
+                    selectedWinningMises.clear();
+                  });
+                },
+                child: const Text(
+                  'Effacer',
+                  style: TextStyle(color: Color(0xFF9CA3AF)),
+                ),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      CircleAvatar(
-                        radius: 16,
-                        backgroundColor: debtorId == currentUserId 
-                            ? const Color(0xFF3B82F6)
-                            : const Color(0xFF6B7280),
-                        child: Text(
-                          debtorName[0].toUpperCase(),
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Row(
-                          children: [
-                            Flexible(
-                              child: Text(
-                                debtorName,
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w600,
-                                  color: debtorId == currentUserId 
-                                      ? const Color(0xFF3B82F6)
-                                      : Colors.white,
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            if (debtorId == currentUserId) ...[
-                              const SizedBox(width: 8),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF3B82F6),
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: const Text(
-                                  'VOUS',
-                                  style: TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.bold,
-                                    color: Colors.white,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  ...debts.entries.map((debtEntry) {
-                    final creditorId = debtEntry.key;
-                    final amount = debtEntry.value;
-                    final creditorName = _getUserDisplayName(creditorId);
+          ],
+        ),
+        const SizedBox(height: 16),
+        const Text(
+          'Sélectionnez une ou plusieurs mises gagnantes pour clôturer le pari :',
+          style: TextStyle(
+            fontSize: 14,
+            color: Color(0xFFCBD5E1),
+          ),
+        ),
+        const SizedBox(height: 16),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: availableMises.map((mise) {
+            final miseText = mise['text']?.toString() ?? '';
+            final isSelected = selectedWinningMises.contains(miseText);
 
-                    return Container(
-                      margin: const EdgeInsets.only(bottom: 8),
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF1F2937),
-                        borderRadius: BorderRadius.circular(8),
+            return GestureDetector(
+              onTap: () {
+                setState(() {
+                  if (isSelected) {
+                    selectedWinningMises.remove(miseText);
+                  } else {
+                    selectedWinningMises.add(miseText);
+                  }
+                });
+              },
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                decoration: BoxDecoration(
+                  color: isSelected 
+                      ? const Color(0xFF00FFAA)
+                      : const Color(0xFF374151),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                    color: isSelected 
+                        ? const Color(0xFF00FFAA)
+                        : const Color(0xFF6B7280),
+                    width: 2,
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (isSelected)
+                      const Icon(
+                        Icons.check_circle,
+                        color: Colors.white,
+                        size: 16,
                       ),
-                      child: Row(
-                        children: [
-                          const Icon(
-                            Icons.arrow_forward,
-                            color: Color(0xFFEF4444),
-                            size: 16,
-                          ),
-                          const SizedBox(width: 8),
-                          const Text(
-                            'doit',
-                            style: TextStyle(
-                              fontSize: 14,
-                              color: Color(0xFF9CA3AF),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFEF4444),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              '$currencySymbol${amount.toStringAsFixed(2)}',
-                              style: const TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.bold,
-                                color: Colors.white,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          const Text(
-                            'à',
-                            style: TextStyle(
-                              fontSize: 14,
-                              color: Color(0xFF9CA3AF),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              creditorName,
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w600,
-                                color: creditorId == currentUserId 
-                                    ? const Color(0xFF3B82F6)
-                                    : const Color(0xFF00FFAA),
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
+                    if (isSelected) const SizedBox(width: 8),
+                    Text(
+                      miseText,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: isSelected ? Colors.white : const Color(0xFFCBD5E1),
                       ),
-                    );
-                  }),
-                ],
+                    ),
+                  ],
+                ),
               ),
             );
-          }),
+          }).toList(),
+        ),
+        if (selectedWinningMises.isNotEmpty) ...[
           const SizedBox(height: 16),
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
               color: const Color(0xFF064E3B),
               borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: const Color(0xFF00FFAA)),
             ),
             child: Row(
               children: [
@@ -1349,22 +1108,207 @@ class _BetTrackingScreenState extends State<BetTrackingScreen> {
                   size: 20,
                 ),
                 const SizedBox(width: 12),
-                const Expanded(
+                Expanded(
                   child: Text(
-                    'Les balances ont été simplifiées pour minimiser le nombre de transactions nécessaires.',
-                    style: TextStyle(
+                    '${selectedWinningMises.length} mise(s) sélectionnée(s): ${selectedWinningMises.join(", ")}',
+                    style: const TextStyle(
                       fontSize: 12,
                       color: Color(0xFF00FFAA),
+                      fontWeight: FontWeight.w500,
                     ),
                   ),
                 ),
               ],
             ),
           ),
+          const SizedBox(height: 16),
+          // Bouton pour confirmer et clôturer le pari
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton(
+              onPressed: () => _closeBetWithWinners(),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF00FFAA),
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ),
+              child: const Text(
+                'Clôturer le pari',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ),
         ],
+      ],
+    ),
+  );
+}
+
+// Fonction pour clôturer le pari et mettre à jour les stats
+Future<void> _closeBetWithWinners() async {
+  try {
+    if (selectedWinningMises.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Veuillez sélectionner au moins une mise gagnante'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
+
+    // Afficher un loader pendant la mise à jour
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => const Center(
+        child: CircularProgressIndicator(),
+      ),
+    );
+
+    // Déterminer les gagnants et les perdants
+    final winners = <String>[];
+    final losers = <String>[];
+
+    // Parcourir tous les participants
+    for (final participantId in allUserAmounts.keys) {
+      final userMises = allUserAmounts[participantId] ?? {};
+      
+      bool hasWinningMise = false;
+      
+      // Vérifier si l'utilisateur a au moins une mise gagnante
+      for (final selectedMise in selectedWinningMises) {
+        if (userMises.containsKey(selectedMise) && (userMises[selectedMise] ?? 0) > 0) {
+          hasWinningMise = true;
+          break;
+        }
+      }
+      
+      if (hasWinningMise) {
+        winners.add(participantId);
+      } else {
+        losers.add(participantId);
+      }
+    }
+
+    // Mettre à jour le pari dans Firestore d'abord
+    await FirebaseFirestore.instance
+        .collection('bets')
+        .doc(betId) // Assumant que vous avez l'ID du pari
+        .update({
+      'status': 'completed',
+      'winners': winners,
+      'winningMises': selectedWinningMises,
+      'closedAt': FieldValue.serverTimestamp(),
+      'closedBy': FirebaseAuth.instance.currentUser?.uid,
+    });
+
+    // Mettre à jour les compteurs pour chaque participant
+    final batch = FirebaseFirestore.instance.batch();
+    
+    for (final participantId in allUserAmounts.keys) {
+      final userRef = FirebaseFirestore.instance
+          .collection('users')
+          .doc(participantId);
+      
+      if (winners.contains(participantId)) {
+        // Incrémenter winBets pour les gagnants
+        batch.update(userRef, {
+          'wonBets': FieldValue.increment(1),
+          'totalBets': FieldValue.increment(1),
+        });
+        print('✅ Incrémentation winBets pour $participantId');
+      } else {
+        // Incrémenter loseBets pour les perdants
+        batch.update(userRef, {
+          'lostBets': FieldValue.increment(1),
+          'totalBets': FieldValue.increment(1),
+        });
+        print('❌ Incrémentation loseBets pour $participantId');
+      }
+    }
+
+    // Exécuter toutes les mises à jour en une seule transaction
+    await batch.commit();
+
+    // Fermer le loader
+    Navigator.pop(context);
+
+    // Afficher un message de succès
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Pari clôturé avec succès! ${winners.length} gagnant(s), ${losers.length} perdant(s)',
+        ),
+        backgroundColor: Colors.green,
+      ),
+    );
+
+    // Retourner à l'écran précédent ou rafraîchir
+    Navigator.pop(context);
+
+  } catch (e) {
+    // Fermer le loader en cas d'erreur
+    if (Navigator.canPop(context)) {
+      Navigator.pop(context);
+    }
+    
+    print('Erreur lors de la clôture du pari: $e');
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Erreur lors de la clôture du pari'),
+        backgroundColor: Colors.red,
       ),
     );
   }
+}
+
+// Fonction pour mettre à jour les stats d'un utilisateur
+Future<void> _updateUserStats(String userId, bool isWinner) async {
+  try {
+    final userStatsRef = FirebaseFirestore.instance
+        .collection('users')
+        .doc(userId)
+        .collection('stats')
+        .doc('betting');
+
+    await FirebaseFirestore.instance.runTransaction((transaction) async {
+      final doc = await transaction.get(userStatsRef);
+      
+      if (doc.exists) {
+        final currentStats = doc.data() as Map<String, dynamic>;
+        final currentTotalBets = currentStats['totalBets'] ?? 0;
+        final currentWinBets = currentStats['winBets'] ?? 0;
+        final currentLoseBets = currentStats['loseBets'] ?? 0;
+
+        transaction.update(userStatsRef, {
+          'totalBets': currentTotalBets + 1,
+          'winBets': isWinner ? currentWinBets + 1 : currentWinBets,
+          'loseBets': isWinner ? currentLoseBets : currentLoseBets + 1,
+          'lastUpdated': FieldValue.serverTimestamp(),
+        });
+      } else {
+        // Créer les stats si elles n'existent pas
+        transaction.set(userStatsRef, {
+          'totalBets': 1,
+          'winBets': isWinner ? 1 : 0,
+          'loseBets': isWinner ? 0 : 1,
+          'lastUpdated': FieldValue.serverTimestamp(),
+        });
+      }
+    });
+
+    print('✅ Stats mises à jour pour $userId: ${isWinner ? "WIN" : "LOSE"}');
+  } catch (e) {
+    print('❌ Erreur mise à jour stats pour $userId: $e');
+  }
+}
 
   Widget _buildCloseButton() {
     return SizedBox(

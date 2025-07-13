@@ -1326,6 +1326,76 @@ class BetService {
     }
   }
 
+Future<Map<String, int>> getUserBettingStats(String uid) async {
+  try {
+    final userBets = await getUserParticipatedBets(uid);
+    
+    int totalBets = 0;
+    int wonBets = 0;
+    int lostBets = 0;
+    
+    for (var betDoc in userBets) {
+      final betData = betDoc.data() as Map<String, dynamic>;
+      final status = betData['status'] ?? 'active';
+      
+      print('🔍 Traitement du pari: ${betData['nom'] ?? 'Sans nom'}, status: $status'); // DEBUG
+      
+      // Ne compter que les paris terminés (completed/closed)
+      if (status == 'completed' || status == 'closed') {
+        totalBets++;
+        
+        // Vérifier si l'utilisateur a gagné ou perdu
+        final winners = betData['winners'] as List<dynamic>? ?? [];
+        print('🏆 Winners: $winners'); // DEBUG
+        
+        // Gestion flexible des participants selon la structure
+        dynamic participantsData = betData['participants'];
+        bool userParticipated = false;
+        
+        if (participantsData is Map<String, dynamic>) {
+          // Structure: participants = {userId: {...}}
+          userParticipated = participantsData.containsKey(uid);
+          print('📝 Participants (Map): ${participantsData.keys.toList()}'); // DEBUG
+        } else if (participantsData is List<dynamic>) {
+          // Structure: participants = [userId1, userId2, ...]
+          userParticipated = participantsData.contains(uid);
+          print('📝 Participants (List): $participantsData'); // DEBUG
+        } else {
+          print('⚠️ Structure participants inconnue: ${participantsData.runtimeType}'); // DEBUG
+        }
+        
+        // Vérifier si l'utilisateur est dans les gagnants
+        if (winners.contains(uid)) {
+          wonBets++;
+          print('✅ Utilisateur a GAGNÉ ce pari'); // DEBUG
+        } else if (userParticipated) {
+          // L'utilisateur a participé mais n'est pas dans les gagnants = perte
+          lostBets++;
+          print('❌ Utilisateur a PERDU ce pari'); // DEBUG
+        } else {
+          print('🤷 Utilisateur n\'a pas participé à ce pari'); // DEBUG
+        }
+      }
+    }
+    
+    print('📊 Résultat final: totalBets=$totalBets, wonBets=$wonBets, lostBets=$lostBets'); // DEBUG
+    
+    return {
+      'totalBets': totalBets,
+      'wonBets': wonBets,
+      'lostBets': lostBets,
+    };
+  } catch (e) {
+    print('❌ Erreur getUserBettingStats: $e');
+    print('❌ Stack trace: ${StackTrace.current}'); // DEBUG détaillé
+    return {
+      'totalBets': 0,
+      'wonBets': 0,
+      'lostBets': 0,
+    };
+  }
+}
+
   // NOUVELLE MÉTHODE: Obtenir les statistiques en temps réel d'un utilisateur
   Future<Map<String, int>> getUserRealTimeStats(String uid) async {
     try {

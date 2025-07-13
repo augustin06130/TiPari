@@ -30,7 +30,7 @@ class _BetBalanceScreenState extends State<BetBalanceScreen> {
   
   // États UI
   bool _initialized = false;
-  bool showCelebration = true;
+  bool showCelebration = false; // TODO: faire un eveent pour la fin du pari en fonction gagnant ou perdant
 
   @override
   void didChangeDependencies() {
@@ -435,8 +435,6 @@ class _BetBalanceScreenState extends State<BetBalanceScreen> {
                         _buildCelebrationCard(),
                         const SizedBox(height: 16),
                       ],
-                      _buildBetSummaryCard(),
-                      const SizedBox(height: 16),
                       _buildCurrentUserStatusCard(),
                       const SizedBox(height: 16),
                       _buildBalanceDetailCard(),
@@ -563,135 +561,6 @@ class _BetBalanceScreenState extends State<BetBalanceScreen> {
               fontSize: 16,
               color: Colors.white,
               height: 1.4,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildBetSummaryCard() {
-    final totalPot = userTotals.values.fold(0.0, (sum, amount) => sum + amount);
-    final participantCount = userTotals.length;
-
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: const Color(0xFF1F2937),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFF00FFAA)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  betData!['nom'] ?? 'Pari',
-                  style: const TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF00FFAA),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: const Text(
-                  'TERMINÉ',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: const Color(0xFF064E3B),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Mises gagnantes :',
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.bold,
-                    color: Color(0xFF00FFAA),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  winningMises.join(', '),
-                  style: const TextStyle(
-                    fontSize: 16,
-                    color: Colors.white,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(
-                child: _buildSummaryStatItem('Participants', '$participantCount', Icons.people),
-              ),
-              Expanded(
-                child: _buildSummaryStatItem('Pot total', '$currencySymbol${totalPot.toStringAsFixed(2)}', Icons.account_balance_wallet),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Text(
-            'Terminé le ${_formatDate(betData!['completedAt'])}',
-            style: const TextStyle(
-              fontSize: 12,
-              color: Color(0xFF9CA3AF),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSummaryStatItem(String label, String value, IconData icon) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: const Color(0xFF374151),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Column(
-        children: [
-          Icon(icon, color: const Color(0xFF00FFAA), size: 20),
-          const SizedBox(height: 8),
-          Text(
-            value,
-            style: const TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.bold,
-              color: Colors.white,
-            ),
-          ),
-          Text(
-            label,
-            style: const TextStyle(
-              fontSize: 10,
-              color: Color(0xFF9CA3AF),
             ),
           ),
         ],

@@ -8,7 +8,7 @@ plugins {
 
 android {
     namespace = "com.example.ti_pari"
-    compileSdk = 34
+    compileSdk = 36
     //ndkVersion = "25.1.8937393" // 👈 Mets ici ta version NDK si utilisée
 
     defaultConfig {

@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '/services/profile_service.dart';
 import 'settings_screen.dart';
 import '/background/background_widget.dart';
+import 'friend_detail_screen.dart'; // Added import for FriendDetailScreen
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({Key? key}) : super(key: key);
@@ -531,39 +532,49 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
 
     return Column(
-      children: friendsList.map((friend) => Container(
-        margin: const EdgeInsets.only(bottom: 8),
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: const Color(0xFF111827),
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Row(
-          children: [
-            CircleAvatar(
-              radius: 20,
-              backgroundColor: const Color(0xFF00FFAA),
-              child: Text(
-                (friend['name']?.toString() ?? 'U')[0].toUpperCase(),
-                style: const TextStyle(
-                  color: Colors.black, 
-                  fontWeight: FontWeight.bold,
+      children: friendsList.map((friend) => GestureDetector(
+        onTap: () {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (context) => FriendDetailScreen(friendId: friend['id'], friendData: friend),
+            ),
+          );
+        },
+        child: Container(
+          margin: const EdgeInsets.only(bottom: 8),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: const Color(0xFF111827),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Row(
+            children: [
+              CircleAvatar(
+                radius: 20,
+                backgroundColor: const Color(0xFF00FFAA),
+                child: Text(
+                  (friend['name']?.toString() ?? 'U')[0].toUpperCase(),
+                  style: const TextStyle(
+                    color: Colors.black, 
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                friend['name']?.toString() ?? 'Ami',
-                style: const TextStyle(color: Colors.white, fontSize: 16),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  friend['name']?.toString() ?? 'Ami',
+                  style: const TextStyle(color: Colors.white, fontSize: 16),
+                ),
               ),
-            ),
-            const Icon(
-              Icons.check_circle,
-              color: Color(0xFF10B981),
-              size: 20,
-            ),
-          ],
+              const Icon(
+                Icons.check_circle,
+                color: Color(0xFF10B981),
+                size: 20,
+              ),
+            ],
+          ),
         ),
       )).toList(),
     );

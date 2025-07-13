@@ -559,7 +559,7 @@ class _BetSummaryScreenState extends State<BetSummaryScreen> {
       // Naviguer vers l'écran de suivi du pari
       Navigator.pushNamed(
         context, 
-        '/bet_tracking',
+        '/bet_summary',
         arguments: {'betId': betId},
       );
       
@@ -775,7 +775,7 @@ class _BetSummaryScreenState extends State<BetSummaryScreen> {
                       if (_isBetActive()) _buildShareSection(),
                       
                       // Bouton vers écran de suivi (si en cours)
-                      if (_isBetOngoing()) _buildTrackingButton(),
+                      // if (_isBetOngoing() && !isCreator) _buildTrackingButton(),
                     ],
                   ),
                 ),
@@ -1850,81 +1850,84 @@ Future<void> _showAmountDialog(String mise, bool hasExistingAmount) async {
         : '',
   );
   
-  final result = await showDialog<double?>(
-    context: context,
-    builder: (context) => AlertDialog(
-      backgroundColor: const Color(0xFF1F2937),
-      title: Text(
-        hasExistingAmount ? 'Modifier le montant' : 'Définir un montant',
-        style: const TextStyle(color: Colors.white),
-      ),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Mise: "$mise"',
-            style: const TextStyle(
-              color: Color(0xFF10B981),
-              fontWeight: FontWeight.w600,
+  try {
+    final result = await showDialog<double?>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: const Color(0xFF1F2937),
+        title: Text(
+          hasExistingAmount ? 'Modifier le montant' : 'Définir un montant',
+          style: const TextStyle(color: Colors.white),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Mise: "$mise"',
+              style: const TextStyle(
+                color: Color(0xFF10B981),
+                fontWeight: FontWeight.w600,
+              ),
             ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: controller,
+              style: const TextStyle(color: Colors.white),
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              autofocus: true,
+              decoration: InputDecoration(
+                hintText: 'Entrez le montant',
+                hintStyle: const TextStyle(color: Color(0xFF9CA3AF)),
+                prefixText: '$currencySymbol ',
+                prefixStyle: const TextStyle(color: Color(0xFF10B981)),
+                border: const OutlineInputBorder(),
+                enabledBorder: const OutlineInputBorder(
+                  borderSide: BorderSide(color: Color(0xFF374151)),
+                ),
+                focusedBorder: const OutlineInputBorder(
+                  borderSide: BorderSide(color: Color(0xFF10B981)),
+                ),
+              ),
+              onSubmitted: (value) {
+                final amount = double.tryParse(value);
+                Navigator.pop(context, amount);
+              },
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Laissez vide ou mettez 0 pour une mise sans montant',
+              style: TextStyle(
+                fontSize: 12,
+                color: Color(0xFF9CA3AF),
+                fontStyle: FontStyle.italic,
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Annuler', style: TextStyle(color: Color(0xFF9CA3AF))),
           ),
-          const SizedBox(height: 16),
-          TextField(
-            controller: controller,
-            style: const TextStyle(color: Colors.white),
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            autofocus: true,
-            decoration: InputDecoration(
-              hintText: 'Entrez le montant',
-              hintStyle: const TextStyle(color: Color(0xFF9CA3AF)),
-              prefixText: '$currencySymbol ',
-              prefixStyle: const TextStyle(color: Color(0xFF10B981)),
-              border: const OutlineInputBorder(),
-              enabledBorder: const OutlineInputBorder(
-                borderSide: BorderSide(color: Color(0xFF374151)),
-              ),
-              focusedBorder: const OutlineInputBorder(
-                borderSide: BorderSide(color: Color(0xFF10B981)),
-              ),
-            ),
-            onSubmitted: (value) {
-              final amount = double.tryParse(value);
+          TextButton(
+            onPressed: () {
+              final amount = double.tryParse(controller.text);
               Navigator.pop(context, amount);
             },
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            'Laissez vide ou mettez 0 pour une mise sans montant',
-            style: TextStyle(
-              fontSize: 12,
-              color: Color(0xFF9CA3AF),
-              fontStyle: FontStyle.italic,
-            ),
+            style: TextButton.styleFrom(foregroundColor: const Color(0xFF10B981)),
+            child: const Text('Confirmer'),
           ),
         ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Annuler', style: TextStyle(color: Color(0xFF9CA3AF))),
-        ),
-        TextButton(
-          onPressed: () {
-            final amount = double.tryParse(controller.text);
-            Navigator.pop(context, amount);
-          },
-          style: TextButton.styleFrom(foregroundColor: const Color(0xFF10B981)),
-          child: const Text('Confirmer'),
-        ),
-      ],
-    ),
-  );
-  
-  if (result != null) {
-    controller.dispose();
-    await _updateMiseAmount(mise, result);
-  } else {
+    );
+    
+    // Traiter le résultat seulement après la fermeture complète du dialog
+    if (result != null) {
+      await _updateMiseAmount(mise, result);
+    }
+  } finally {
+    // Disposer le controller dans le bloc finally pour s'assurer qu'il soit toujours disposé
     controller.dispose();
   }
 }
@@ -1976,9 +1979,6 @@ Future<void> _updateMiseAmount(String mise, double amount) async {
     _showSnackBar('Erreur lors de la mise à jour: $e', isError: true);
   }
 }
-
-  // Toutes les autres méthodes restent identiques...
-  // [Inclure toutes les autres méthodes du code de base]
 
   Widget _buildCreatorActions() {
     return Container(
@@ -2192,92 +2192,6 @@ Future<void> _updateMiseAmount(String mise, double amount) async {
               ),
             ),
           ],
-        ],
-      ),
-    );
-  }
-
-  // Widget pour le bouton de suivi du pari
-  Widget _buildTrackingButton() {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: const Color(0xFF1F2937),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.orange),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            'Pari en cours',
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.bold,
-              color: Colors.white,
-            ),
-          ),
-          
-          const SizedBox(height: 16),
-          
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton.icon(
-              onPressed: () {
-                Navigator.pushNamed(
-                  context, 
-                  '/bet_tracking',
-                  arguments: {'betId': betId},
-                );
-              },
-              icon: const Icon(Icons.timeline, color: Colors.white),
-              label: const Text(
-                'Suivre le déroulement',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.white,
-                ),
-              ),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.orange,
-                padding: const EdgeInsets.symmetric(vertical: 16),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-            ),
-          ),
-          
-          const SizedBox(height: 12),
-          
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: const Color(0xFF374151),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: const Row(
-              children: [
-                Icon(
-                  Icons.info_outline,
-                  color: Colors.orange,
-                  size: 20,
-                ),
-                SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    'Le pari est maintenant lancé ! Suivez son déroulement en temps réel.',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: Color(0xFF9CA3AF),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
         ],
       ),
     );

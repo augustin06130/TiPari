@@ -1,14 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:ti_pari/screens/pari/add_user_screen.dart';
-import 'package:ti_pari/screens/pari/bet_amounts_screen.dart';
 import 'package:ti_pari/screens/pari/bet_balance_screen.dart';
 import 'package:ti_pari/screens/pari/bet_summary_screen.dart';
 import 'package:ti_pari/screens/pari/bet_tracking_screen.dart';
 import 'package:ti_pari/screens/pari/build_pari_screen.dart';
 import 'package:ti_pari/screens/pari/join_bet_screen.dart';
-import 'package:ti_pari/screens/pari/pari_screen.dart';
 import 'firebase_options.dart';
 import 'screens/register_screen.dart';
 import 'screens/login_screen.dart';
@@ -64,10 +61,7 @@ class MyApp extends StatelessWidget {
         '/register': (context) => const RegisterScreen(),
         '/home': (context) => const HomeScreen(),
         '/build_pari': (context) => BuildPariScreen(),
-        '/add_user': (context) => const AddParticipantsScreen(),//TODO: a suprimer
-        '/pari_screen': (context) => const BetSubjectScreen(),//TODO: a suprimer
         '/join_bet': (context) => const JoinBetScreen(),
-        '/bet_amount': (context) => const BetAmountScreen(),//TODO: a suprimer
         '/bet_summary': (context) => const BetSummaryScreen(),
         '/bet_tracking': (context) => const BetTrackingScreen(),
         '/bet_balance': (context) => const BetBalanceScreen(),

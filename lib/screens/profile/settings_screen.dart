@@ -57,7 +57,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
         bettingPreferences = results[2] as Map<String, dynamic>;
         
         // Remplir les controllers
-        _nameController.text = userData['name'] ?? '';
+        // _nameController.text = userData['name'] ?? ''; TODO: delete this line in future
+        _nameController.text = userData['displayName'] ?? '';
         _bioController.text = userData['bio'] ?? '';
         _phoneController.text = userData['phone'] ?? '';
         
