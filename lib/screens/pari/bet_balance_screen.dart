@@ -1071,41 +1071,8 @@ class _BetBalanceScreenState extends State<BetBalanceScreen> {
             ),
           ),
         ),
-        
-        const SizedBox(height: 12),
-        
-        // Bouton retour au résumé
-        SizedBox(
-          width: double.infinity,
-          child: OutlinedButton.icon(
-            onPressed: () {
-              Navigator.pushReplacementNamed(
-                context,
-                '/bet_summary',
-                arguments: {'betId': betId},
-              );
-            },
-            icon: const Icon(Icons.info_outline, color: Color(0xFF9CA3AF)),
-            label: const Text(
-              'Voir le résumé du pari',
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w600,
-                color: Color(0xFF9CA3AF),
-              ),
-            ),
-            style: OutlinedButton.styleFrom(
-              side: const BorderSide(color: Color(0xFF374151)),
-              padding: const EdgeInsets.symmetric(vertical: 16),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-            ),
-          ),
-        ),
-        
-        const SizedBox(height: 12),
-        
+  
+        const SizedBox(height: 12),      
         // Bouton retour à l'accueil
         SizedBox(
           width: double.infinity,
