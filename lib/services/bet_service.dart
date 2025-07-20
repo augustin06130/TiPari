@@ -1,13 +1,287 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'token_service.dart';
 import 'dart:math' as math;
 
 class BetService {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
   final FirebaseAuth _auth = FirebaseAuth.instance;
+  final TokenService _tokenService = TokenService();
+
 
   // Obtenir l'utilisateur actuel
   User? get currentUser => _auth.currentUser;
+
+
+
+// Créer un pari avec des jetons
+  Future<String> createBetWithTokens({
+    required String nom,
+    required String description,
+    required String theme,
+    required int tokenAmount, // Montant en jetons au lieu de devise
+  }) async {
+    try {
+      if (currentUser == null) {
+        throw Exception('Utilisateur non connecté');
+      }
+
+      // Vérifier que l'utilisateur a assez de jetons
+      final hasEnoughTokens = await _tokenService.hasEnoughTokensForBet(tokenAmount);
+      if (!hasEnoughTokens) {
+        throw Exception('Solde de jetons insuffisant');
+      }
+
+      // Déduire les jetons pour créer le pari
+      final deductionSuccess = await _tokenService.deductTokens(
+        tokenAmount, 
+        'Création du pari: $nom'
+      );
+      if (!deductionSuccess) {
+        throw Exception('Erreur lors de la déduction des jetons');
+      }
+
+      // Générer un code de jointure unique
+      final joinCode = await generateUniqueJoinCode();
+
+      // Créer les données du pari avec jetons
+      Map<String, dynamic> betData = {
+        'nom': nom,
+        'description': description,
+        'theme': theme.isNotEmpty ? theme : null,
+        'creatorUid': currentUser!.uid,
+        'creatorEmail': currentUser!.email ?? '',
+        'creatorName': currentUser!.displayName ?? 'Utilisateur',
+        'createdAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+        'status': 'active',
+        'participants': [],
+        'totalParticipants': 0,
+        'isPublic': true,
+        'joinCode': joinCode,
+        'tokenBased': true, // Nouveau: indique que c'est un pari en jetons
+        'entryTokens': tokenAmount, // Montant d'entrée en jetons
+        'totalTokenPot': tokenAmount, // Pot total en jetons
+        'tokenDistribution': {}, // Distribution des jetons par utilisateur
+      };
+
+      // Ajouter le pari à la collection 'bets'
+      DocumentReference betRef = await _firestore.collection('bets').add(betData);
+      
+      print('Pari en jetons créé avec ID: ${betRef.id}');
+      return betRef.id;
+    } catch (e) {
+      print('Erreur lors de la création du pari en jetons: $e');
+      throw Exception('Erreur lors de la création du pari: $e');
+    }
+  }
+
+  // Rejoindre un pari avec des jetons
+  Future<void> joinBetWithTokens(String betId) async {
+    try {
+      if (currentUser == null) {
+        throw Exception('Utilisateur non connecté');
+      }
+
+      final betRef = _firestore.collection('bets').doc(betId);
+      
+      await _firestore.runTransaction((transaction) async {
+        final betDoc = await transaction.get(betRef);
+        
+        if (!betDoc.exists) {
+          throw Exception('Pari non trouvé');
+        }
+
+        final betData = betDoc.data() as Map<String, dynamic>;
+        
+        // Vérifier que c'est un pari en jetons
+        if (betData['tokenBased'] != true) {
+          throw Exception('Ce pari n\'utilise pas le système de jetons');
+        }
+
+        final entryTokens = betData['entryTokens'] ?? 0;
+        
+        // Vérifier que l'utilisateur a assez de jetons
+        final hasEnoughTokens = await _tokenService.hasEnoughTokensForBet(entryTokens);
+        if (!hasEnoughTokens) {
+          throw Exception('Solde de jetons insuffisant ($entryTokens jetons requis)');
+        }
+
+        // Vérifier que l'utilisateur n'est pas déjà participant
+        final participants = List<String>.from(betData['participants'] ?? []);
+        if (participants.contains(currentUser!.uid)) {
+          throw Exception('Vous participez déjà à ce pari');
+        }
+
+        if (betData['creatorUid'] == currentUser!.uid) {
+          throw Exception('Vous ne pouvez pas participer à votre propre pari');
+        }
+
+        // Déduire les jetons
+        final deductionSuccess = await _tokenService.deductTokens(
+          entryTokens, 
+          'Participation au pari: ${betData['nom']}'
+        );
+        if (!deductionSuccess) {
+          throw Exception('Erreur lors de la déduction des jetons');
+        }
+
+        // Ajouter l'utilisateur aux participants
+        participants.add(currentUser!.uid);
+        
+        // Mettre à jour le pot total
+        final currentPot = betData['totalTokenPot'] ?? 0;
+        final newPot = currentPot + entryTokens;
+
+        // Récupérer les noms existants
+        Map<String, dynamic> participantNames = {};
+        if (betData['participantNames'] != null) {
+          participantNames = Map<String, dynamic>.from(betData['participantNames']);
+        }
+        
+        participantNames[currentUser!.uid] = currentUser!.displayName ?? 'Utilisateur';
+
+        transaction.update(betRef, {
+          'participants': participants,
+          'totalParticipants': participants.length,
+          'participantNames': participantNames,
+          'totalTokenPot': newPot,
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+
+        print('Utilisateur ${currentUser!.uid} ajouté au pari en jetons');
+      });
+
+      await ensureParticipantNamesUpdated(betId);
+      print('Participation au pari en jetons réussie');
+    } catch (e) {
+      print('Erreur joinBetWithTokens: $e');
+      throw Exception('Erreur lors de la participation au pari: $e');
+    }
+  }
+
+  // Distribuer les jetons aux gagnants à la fin du pari
+  Future<void> distributeTokensToWinners(String betId, List<String> winnerIds) async {
+    try {
+      final betDoc = await getBetById(betId);
+      final betData = betDoc.data() as Map<String, dynamic>;
+
+      if (betData['tokenBased'] != true) {
+        throw Exception('Ce pari n\'utilise pas le système de jetons');
+      }
+
+      final totalPot = betData['totalTokenPot'] ?? 0;
+      
+      if (winnerIds.isEmpty || totalPot <= 0) {
+        print('Aucun gagnant ou pot vide');
+        return;
+      }
+
+      // Calculer la répartition (pot divisé équitablement entre les gagnants)
+      final tokensPerWinner = (totalPot / winnerIds.length).round();
+      final remainder = totalPot % winnerIds.length;
+
+      // Distribuer les jetons
+      for (int i = 0; i < winnerIds.length; i++) {
+        final winnerId = winnerIds[i];
+        int tokensToGive = tokensPerWinner;
+        
+        // Donner le reste au premier gagnant
+        if (i == 0) {
+          tokensToGive += remainder as int;
+        }
+
+        await _tokenService.addTokens(
+          tokensToGive,
+          'Victoire pari: ${betData['nom']}'
+        );
+        
+        print('$tokensToGive jetons distribués au gagnant $winnerId');
+      }
+
+      // Mettre à jour le pari
+      await updateBet(betId, {
+        'tokensDistributed': true,
+        'tokenDistribution': {
+          for (String winnerId in winnerIds)
+            winnerId: tokensPerWinner + (winnerIds.indexOf(winnerId) == 0 ? remainder : 0)
+        },
+      });
+
+    } catch (e) {
+      print('Erreur lors de la distribution des jetons: $e');
+      throw Exception('Erreur lors de la distribution des jetons: $e');
+    }
+  }
+
+  // Obtenir les informations de jetons d'un pari
+  Future<Map<String, dynamic>> getBetTokenInfo(String betId) async {
+    try {
+      final betDoc = await getBetById(betId);
+      final betData = betDoc.data() as Map<String, dynamic>;
+
+      return {
+        'isTokenBased': betData['tokenBased'] ?? false,
+        'entryTokens': betData['entryTokens'] ?? 0,
+        'totalTokenPot': betData['totalTokenPot'] ?? 0,
+        'tokensDistributed': betData['tokensDistributed'] ?? false,
+        'tokenDistribution': betData['tokenDistribution'] ?? {},
+      };
+    } catch (e) {
+      print('Erreur getBetTokenInfo: $e');
+      return {};
+    }
+  }
+
+  // Annuler un pari et rembourser les jetons
+  Future<void> cancelTokenBetAndRefund(String betId) async {
+    try {
+      if (currentUser == null) {
+        throw Exception('Utilisateur non connecté');
+      }
+
+      final betDoc = await getBetById(betId);
+      final betData = betDoc.data() as Map<String, dynamic>;
+
+      // Vérifier que l'utilisateur est le créateur
+      if (betData['creatorUid'] != currentUser!.uid) {
+        throw Exception('Seul le créateur peut annuler le pari');
+      }
+
+      if (betData['tokenBased'] != true) {
+        throw Exception('Ce pari n\'utilise pas le système de jetons');
+      }
+
+      final entryTokens = betData['entryTokens'] ?? 0;
+      final participants = List<String>.from(betData['participants'] ?? []);
+
+      // Rembourser les jetons à tous les participants
+      List<String> allParticipants = [betData['creatorUid'], ...participants];
+      
+      for (String participantId in allParticipants) {
+        await _tokenService.addTokens(
+          entryTokens,
+          'Remboursement pari annulé: ${betData['nom']}'
+        );
+        print('$entryTokens jetons remboursés à $participantId');
+      }
+
+      // Marquer le pari comme annulé
+      await updateBet(betId, {
+        'status': 'cancelled',
+        'cancelledAt': FieldValue.serverTimestamp(),
+        'cancelledBy': currentUser!.uid,
+        'tokensRefunded': true,
+      });
+
+      print('Pari annulé et jetons remboursés');
+    } catch (e) {
+      print('Erreur lors de l\'annulation du pari: $e');
+      throw Exception('Erreur lors de l\'annulation: $e');
+    }
+  }
+
+
 
   // Créer un nouveau pari
   Future<String> createBet({

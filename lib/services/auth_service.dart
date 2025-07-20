@@ -72,6 +72,11 @@ class AuthService {
           'profilePictureUrl': null, // URL de la photo de profil
           'bio': '', // Biographie de l'utilisateur
           'historyBets': [], // Historique des paris
+          'tokens': 100,
+          'tokenHistory': [],
+          'lastAdWatch': null,
+          'adsWatchedToday': 0,
+          'lastLoginDate': FieldValue.serverTimestamp()
         });
         print('Document utilisateur créé dans Firestore'); // Debug
       } else {
@@ -126,7 +131,12 @@ class AuthService {
           'wonBets': 0,
           'lostBets': 0,
           'favoriteCategory': null,
-          'historyBets': [], // Ajouter historyBets pour les anciens utilisateurs
+          'historyBets': [],
+          'tokens': 100,
+          'tokenHistory': [],
+          'lastAdWatch': null,
+          'adsWatchedToday': 0,
+          'lastLoginDate': FieldValue.serverTimestamp() // Ajouter historyBets pour les anciens utilisateurs
         });
         print('Document utilisateur créé lors de la connexion'); // Debug
       } else {
@@ -210,7 +220,7 @@ class AuthService {
   }
 
   // Méthode pour mettre à jour les statistiques de paris
-  Future<void> updateUserBetStats(String uid, {bool won = false}) async {
+  Future<void> updateUserBetStats(String uid, {bool won = false, bool isNullBet = false}) async {
     try {
       final userRef = _firestore.collection('users').doc(uid);
       

@@ -11,7 +11,7 @@ class BetBalanceScreen extends StatefulWidget {
   State<BetBalanceScreen> createState() => _BetBalanceScreenState();
 }
 
-class _BetBalanceScreenState extends State<BetBalanceScreen> {
+class _BetBalanceScreenState extends State<BetBalanceScreen> with TickerProviderStateMixin {
   final BetService _betService = BetService();
   
   late String betId;
@@ -30,7 +30,35 @@ class _BetBalanceScreenState extends State<BetBalanceScreen> {
   
   // États UI
   bool _initialized = false;
-  bool showCelebration = false; // TODO: faire un eveent pour la fin du pari en fonction gagnant ou perdant
+  bool showCelebration = false;
+  late AnimationController _celebrationController;
+  late Animation<double> _bounceAnimation;
+  late Animation<double> _fadeAnimation;
+
+  @override
+  void initState() {
+    super.initState();
+    _celebrationController = AnimationController(
+      duration: const Duration(milliseconds: 1500),
+      vsync: this,
+    );
+    
+    _bounceAnimation = Tween<double>(
+      begin: 0.0,
+      end: 1.0,
+    ).animate(CurvedAnimation(
+      parent: _celebrationController,
+      curve: Curves.elasticOut,
+    ));
+    
+    _fadeAnimation = Tween<double>(
+      begin: 0.0,
+      end: 1.0,
+    ).animate(CurvedAnimation(
+      parent: _celebrationController,
+      curve: Curves.easeIn,
+    ));
+  }
 
   @override
   void didChangeDependencies() {
@@ -94,6 +122,14 @@ class _BetBalanceScreenState extends State<BetBalanceScreen> {
       // Charger les noms d'utilisateurs
       await _loadUserNames();
 
+      // Déclencher l'animation de célébration si c'est la première fois
+      if (!showCelebration && _shouldShowCelebration()) {
+        setState(() {
+          showCelebration = true;
+        });
+        _celebrationController.forward();
+      }
+
       setState(() {
         isLoading = false;
       });
@@ -104,6 +140,11 @@ class _BetBalanceScreenState extends State<BetBalanceScreen> {
         isLoading = false;
       });
     }
+  }
+
+  bool _shouldShowCelebration() {
+    // Montrer la célébration pour tous les participants la première fois
+    return betData?['status'] == 'completed';
   }
 
   Future<void> _loadUserTotals() async {
@@ -420,7 +461,7 @@ class _BetBalanceScreenState extends State<BetBalanceScreen> {
       body: SafeArea(
         child: Column(
           children: [
-            _buildHeader(),
+            _buildEnhancedHeader(),
             Expanded(
               child: RefreshIndicator(
                 onRefresh: _loadBetData,
@@ -432,16 +473,16 @@ class _BetBalanceScreenState extends State<BetBalanceScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       if (showCelebration) ...[
-                        _buildCelebrationCard(),
-                        const SizedBox(height: 16),
+                        _buildEnhancedCelebrationCard(),
+                        const SizedBox(height: 20),
                       ],
-                      _buildCurrentUserStatusCard(),
-                      const SizedBox(height: 16),
-                      _buildBalanceDetailCard(),
-                      const SizedBox(height: 16),
-                      _buildTransactionSummaryCard(),
-                      const SizedBox(height: 16),
-                      _buildActionButtons(),
+                      _buildEnhancedCurrentUserStatusCard(),
+                      const SizedBox(height: 20),
+                      _buildEnhancedBalanceDetailCard(),
+                      const SizedBox(height: 20),
+                      _buildEnhancedTransactionSummaryCard(),
+                      const SizedBox(height: 20),
+                      _buildEnhancedActionButtons(),
                     ],
                   ),
                 ),
@@ -453,13 +494,30 @@ class _BetBalanceScreenState extends State<BetBalanceScreen> {
     );
   }
 
-  Widget _buildHeader() {
-    return Padding(
+  Widget _buildEnhancedHeader() {
+    return Container(
       padding: const EdgeInsets.all(16.0),
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          colors: [Color(0xFF1F2937), Color(0xFF111827)],
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+        ),
+        border: Border(
+          bottom: BorderSide(color: Color(0xFF374151), width: 1),
+        ),
+      ),
       child: Row(
         children: [
           IconButton(
-            icon: const Icon(Icons.arrow_back, color: Colors.white),
+            icon: Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: Colors.white.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: const Icon(Icons.arrow_back, color: Colors.white),
+            ),
             onPressed: () => Navigator.pop(context),
           ),
           Expanded(
@@ -471,7 +529,7 @@ class _BetBalanceScreenState extends State<BetBalanceScreen> {
                       TextSpan(
                         text: 'Ti',
                         style: TextStyle(
-                          fontSize: 24,
+                          fontSize: 28,
                           fontWeight: FontWeight.bold,
                           color: Colors.white,
                         ),
@@ -479,7 +537,7 @@ class _BetBalanceScreenState extends State<BetBalanceScreen> {
                       TextSpan(
                         text: 'Pari',
                         style: TextStyle(
-                          fontSize: 24,
+                          fontSize: 28,
                           fontWeight: FontWeight.bold,
                           color: Color(0xFF10B981),
                         ),
@@ -487,11 +545,24 @@ class _BetBalanceScreenState extends State<BetBalanceScreen> {
                     ],
                   ),
                 ),
-                Text(
-                  'Résultats finaux',
-                  style: TextStyle(
-                    fontSize: 14,
-                    color: Colors.grey[400],
+                const SizedBox(height: 4),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [const Color(0xFF00FFAA), const Color(0xFF10B981)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: const Text(
+                    'Résultats finaux',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
               ],
@@ -500,12 +571,26 @@ class _BetBalanceScreenState extends State<BetBalanceScreen> {
           Row(
             children: [
               IconButton(
-                icon: const Icon(Icons.refresh, color: Colors.white),
+                icon: Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF10B981).withOpacity(0.2),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Icon(Icons.refresh, color: Color(0xFF10B981)),
+                ),
                 onPressed: _refreshUserNames,
                 tooltip: 'Rafraîchir les noms',
               ),
               IconButton(
-                icon: const Icon(Icons.home, color: Colors.white),
+                icon: Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withOpacity(0.1),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Icon(Icons.home, color: Colors.white),
+                ),
                 onPressed: _navigateToHome,
                 tooltip: 'Retour à l\'accueil',
               ),
@@ -516,59 +601,104 @@ class _BetBalanceScreenState extends State<BetBalanceScreen> {
     );
   }
 
-  Widget _buildCelebrationCard() {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xFF00FFAA), Color(0xFF10B981)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              const Icon(Icons.celebration, color: Colors.white, size: 32),
-              const SizedBox(width: 12),
-              const Expanded(
-                child: Text(
-                  'Pari terminé !',
-                  style: TextStyle(
-                    fontSize: 24,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.white,
-                  ),
+  Widget _buildEnhancedCelebrationCard() {
+    return AnimatedBuilder(
+      animation: _celebrationController,
+      builder: (context, child) {
+        return Transform.scale(
+          scale: _bounceAnimation.value,
+          child: Opacity(
+            opacity: _fadeAnimation.value,
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(24),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [
+                    const Color(0xFF00FFAA),
+                    const Color(0xFF10B981),
+                    const Color(0xFF059669),
+                  ],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
                 ),
+                borderRadius: BorderRadius.circular(20),
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0xFF00FFAA).withOpacity(0.3),
+                    blurRadius: 20,
+                    offset: const Offset(0, 8),
+                  ),
+                ],
               ),
-              IconButton(
-                onPressed: () {
-                  setState(() {
-                    showCelebration = false;
-                  });
-                },
-                icon: const Icon(Icons.close, color: Colors.white),
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withOpacity(0.2),
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: const Icon(Icons.celebration, color: Colors.white, size: 32),
+                      ),
+                      const SizedBox(width: 16),
+                      const Expanded(
+                        child: Text(
+                          'Pari terminé !',
+                          style: TextStyle(
+                            fontSize: 28,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: () {
+                          setState(() {
+                            showCelebration = false;
+                          });
+                          _celebrationController.reverse();
+                        },
+                        icon: Container(
+                          padding: const EdgeInsets.all(6),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withOpacity(0.2),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: const Icon(Icons.close, color: Colors.white, size: 20),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withOpacity(0.1),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      'Le pari "${betData!['nom']}" a été clôturé avec succès. Voici les résultats finaux et les balances à régler.',
+                      style: const TextStyle(
+                        fontSize: 16,
+                        color: Colors.white,
+                        height: 1.5,
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                ],
               ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Text(
-            'Le pari "${betData!['nom']}" a été clôturé avec succès. Voici les résultats finaux et les balances à régler.',
-            style: const TextStyle(
-              fontSize: 16,
-              color: Colors.white,
-              height: 1.4,
             ),
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 
-  Widget _buildCurrentUserStatusCard() {
+  Widget _buildEnhancedCurrentUserStatusCard() {
     if (currentUserId == null) return Container();
 
     final summary = _calculateBalanceSummary();
@@ -579,42 +709,57 @@ class _BetBalanceScreenState extends State<BetBalanceScreen> {
     Color statusColor;
     IconData statusIcon;
     String statusMessage;
+    List<Color> gradientColors;
 
     if (currentUserBalance > 0) {
       statusColor = const Color(0xFF00FFAA);
       statusIcon = Icons.trending_up;
       statusMessage = 'Vous devez recevoir $currencySymbol${currentUserBalance.abs().toStringAsFixed(2)}';
+      gradientColors = [const Color(0xFF064E3B), const Color(0xFF065F46)];
     } else if (currentUserBalance < 0) {
       statusColor = const Color(0xFFEF4444);
       statusIcon = Icons.trending_down;
       statusMessage = 'Vous devez payer $currencySymbol${currentUserBalance.abs().toStringAsFixed(2)}';
+      gradientColors = [const Color(0xFF7F1D1D), const Color(0xFF991B1B)];
     } else {
       statusColor = const Color(0xFF6B7280);
       statusIcon = Icons.balance;
       statusMessage = 'Vous êtes à l\'équilibre';
+      gradientColors = [const Color(0xFF374151), const Color(0xFF4B5563)];
     }
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
-        color: const Color(0xFF1F2937),
-        borderRadius: BorderRadius.circular(16),
+        gradient: LinearGradient(
+          colors: gradientColors,
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(color: statusColor, width: 2),
+        boxShadow: [
+          BoxShadow(
+            color: statusColor.withOpacity(0.2),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
       ),
       child: Column(
         children: [
           Row(
             children: [
               Container(
-                padding: const EdgeInsets.all(12),
+                padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
                   color: statusColor.withOpacity(0.2),
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(16),
                 ),
-                child: Icon(statusIcon, color: statusColor, size: 32),
+                child: Icon(statusIcon, color: statusColor, size: 36),
               ),
-              const SizedBox(width: 16),
+              const SizedBox(width: 20),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -622,17 +767,18 @@ class _BetBalanceScreenState extends State<BetBalanceScreen> {
                     Text(
                       'Votre statut : $status',
                       style: TextStyle(
-                        fontSize: 18,
+                        fontSize: 20,
                         fontWeight: FontWeight.bold,
                         color: statusColor,
                       ),
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 8),
                     Text(
                       statusMessage,
                       style: const TextStyle(
                         fontSize: 16,
                         color: Colors.white,
+                        fontWeight: FontWeight.w500,
                       ),
                     ),
                   ],
@@ -645,33 +791,56 @@ class _BetBalanceScreenState extends State<BetBalanceScreen> {
     );
   }
 
-  Widget _buildBalanceDetailCard() {
+  Widget _buildEnhancedBalanceDetailCard() {
     if (finalBalances.isEmpty) {
       return Container(
         width: double.infinity,
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.all(32),
         decoration: BoxDecoration(
-          color: const Color(0xFF1F2937),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: const Color(0xFF374151)),
+          gradient: LinearGradient(
+            colors: [
+              const Color(0xFF1F2937),
+              const Color(0xFF374151),
+            ],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: const Color(0xFF6B7280)),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withOpacity(0.1),
+              blurRadius: 8,
+              offset: const Offset(0, 4),
+            ),
+          ],
         ),
-        child: const Column(
+        child: Column(
           children: [
-            Icon(Icons.balance, color: Color(0xFF6B7280), size: 48),
-            SizedBox(height: 16),
-            Text(
+            Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                color: const Color(0xFF6B7280).withOpacity(0.2),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(Icons.balance, color: Color(0xFF6B7280), size: 48),
+            ),
+            const SizedBox(height: 20),
+            const Text(
               'Équilibre parfait !',
               style: TextStyle(
-                fontSize: 18,
+                fontSize: 24,
                 fontWeight: FontWeight.bold,
                 color: Colors.white,
               ),
             ),
-            Text(
+            const SizedBox(height: 8),
+            const Text(
               'Aucune transaction nécessaire',
               style: TextStyle(
-                fontSize: 14,
+                fontSize: 16,
                 color: Color(0xFF9CA3AF),
+                fontWeight: FontWeight.w500,
               ),
             ),
           ],
@@ -681,30 +850,48 @@ class _BetBalanceScreenState extends State<BetBalanceScreen> {
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
         color: const Color(0xFF1F2937),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(color: const Color(0xFF374151)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.1),
+            blurRadius: 8,
+            offset: const Offset(0, 4),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Icon(Icons.account_balance, color: Color(0xFF00FFAA), size: 24),
-              const SizedBox(width: 12),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [const Color(0xFF00FFAA), const Color(0xFF10B981)],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Icon(Icons.account_balance, color: Colors.white, size: 24),
+              ),
+              const SizedBox(width: 16),
               const Text(
                 'Détail des balances',
                 style: TextStyle(
-                  fontSize: 18,
+                  fontSize: 20,
                   fontWeight: FontWeight.bold,
                   color: Colors.white,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 24),
           ...finalBalances.entries.map((entry) {
             final debtorId = entry.key;
             final debts = entry.value;
@@ -713,34 +900,60 @@ class _BetBalanceScreenState extends State<BetBalanceScreen> {
             if (debts.isEmpty) return Container();
 
             return Container(
-              margin: const EdgeInsets.only(bottom: 16),
-              padding: const EdgeInsets.all(16),
+              margin: const EdgeInsets.only(bottom: 20),
+              padding: const EdgeInsets.all(20),
               decoration: BoxDecoration(
-                color: const Color(0xFF374151),
-                borderRadius: BorderRadius.circular(12),
+                gradient: LinearGradient(
+                  colors: debtorId == currentUserId 
+                      ? [const Color(0xFF1E3A8A), const Color(0xFF3B82F6)]
+                      : [const Color(0xFF374151), const Color(0xFF4B5563)],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                borderRadius: BorderRadius.circular(16),
                 border: debtorId == currentUserId 
                     ? Border.all(color: const Color(0xFF3B82F6), width: 2)
                     : null,
+                boxShadow: [
+                  BoxShadow(
+                    color: (debtorId == currentUserId 
+                        ? const Color(0xFF3B82F6) 
+                        : Colors.black).withOpacity(0.1),
+                    blurRadius: 8,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
-                      CircleAvatar(
-                        radius: 20,
-                        backgroundColor: debtorId == currentUserId 
-                            ? const Color(0xFF3B82F6)
-                            : const Color(0xFF6B7280),
-                        child: Text(
-                          debtorName[0].toUpperCase(),
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.bold,
+                      Container(
+                        width: 48,
+                        height: 48,
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: debtorId == currentUserId 
+                                ? [const Color(0xFF3B82F6), const Color(0xFF1E40AF)]
+                                : [const Color(0xFF6B7280), const Color(0xFF4B5563)],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                          ),
+                          shape: BoxShape.circle,
+                        ),
+                        child: Center(
+                          child: Text(
+                            debtorName[0].toUpperCase(),
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 18,
+                            ),
                           ),
                         ),
                       ),
-                      const SizedBox(width: 12),
+                      const SizedBox(width: 16),
                       Expanded(
                         child: Row(
                           children: [
@@ -748,10 +961,10 @@ class _BetBalanceScreenState extends State<BetBalanceScreen> {
                               child: Text(
                                 debtorName,
                                 style: TextStyle(
-                                  fontSize: 16,
+                                  fontSize: 18,
                                   fontWeight: FontWeight.w600,
                                   color: debtorId == currentUserId 
-                                      ? const Color(0xFF3B82F6)
+                                      ? const Color(0xFF60A5FA)
                                       : Colors.white,
                                 ),
                                 maxLines: 1,
@@ -759,12 +972,12 @@ class _BetBalanceScreenState extends State<BetBalanceScreen> {
                               ),
                             ),
                             if (debtorId == currentUserId) ...[
-                              const SizedBox(width: 8),
+                              const SizedBox(width: 12),
                               Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                                 decoration: BoxDecoration(
                                   color: const Color(0xFF3B82F6),
-                                  borderRadius: BorderRadius.circular(10),
+                                  borderRadius: BorderRadius.circular(12),
                                 ),
                                 child: const Text(
                                   'VOUS',
@@ -781,40 +994,53 @@ class _BetBalanceScreenState extends State<BetBalanceScreen> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 16),
                   ...debts.entries.map((debtEntry) {
                     final creditorId = debtEntry.key;
                     final amount = debtEntry.value;
                     final creditorName = _getUserDisplayName(creditorId);
 
                     return Container(
-                      margin: const EdgeInsets.only(bottom: 8),
-                      padding: const EdgeInsets.all(12),
+                      margin: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.all(16),
                       decoration: BoxDecoration(
                         color: const Color(0xFF1F2937),
-                        borderRadius: BorderRadius.circular(8),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0xFF374151)),
                       ),
                       child: Row(
                         children: [
-                          const Icon(
-                            Icons.arrow_forward,
-                            color: Color(0xFFEF4444),
-                            size: 16,
+                          Container(
+                            padding: const EdgeInsets.all(6),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFEF4444).withOpacity(0.2),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: const Icon(
+                              Icons.arrow_forward,
+                              color: Color(0xFFEF4444),
+                              size: 16,
+                            ),
                           ),
-                          const SizedBox(width: 8),
+                          const SizedBox(width: 12),
                           const Text(
                             'doit',
                             style: TextStyle(
                               fontSize: 14,
                               color: Color(0xFF9CA3AF),
+                              fontWeight: FontWeight.w500,
                             ),
                           ),
-                          const SizedBox(width: 8),
+                          const SizedBox(width: 12),
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                             decoration: BoxDecoration(
-                              color: const Color(0xFFEF4444),
-                              borderRadius: BorderRadius.circular(6),
+                              gradient: LinearGradient(
+                                colors: [const Color(0xFFEF4444), const Color(0xFFDC2626)],
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                              ),
+                              borderRadius: BorderRadius.circular(20),
                             ),
                             child: Text(
                               '$currencySymbol${amount.toStringAsFixed(2)}',
@@ -825,15 +1051,16 @@ class _BetBalanceScreenState extends State<BetBalanceScreen> {
                               ),
                             ),
                           ),
-                          const SizedBox(width: 8),
+                          const SizedBox(width: 12),
                           const Text(
                             'à',
                             style: TextStyle(
                               fontSize: 14,
                               color: Color(0xFF9CA3AF),
+                              fontWeight: FontWeight.w500,
                             ),
                           ),
-                          const SizedBox(width: 8),
+                          const SizedBox(width: 12),
                           Expanded(
                             child: Text(
                               creditorName,
@@ -852,11 +1079,19 @@ class _BetBalanceScreenState extends State<BetBalanceScreen> {
                             onPressed: () => _copyToClipboard(
                               '$debtorName doit $currencySymbol${amount.toStringAsFixed(2)} à $creditorName'
                             ),
-                            icon: const Icon(
-                              Icons.copy,
-                              color: Color(0xFF9CA3AF),
-                              size: 16,
+                            icon: Container(
+                              padding: const EdgeInsets.all(6),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF9CA3AF).withOpacity(0.2),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: const Icon(
+                                Icons.copy,
+                                color: Color(0xFF9CA3AF),
+                                size: 16,
+                              ),
                             ),
+                            tooltip: 'Copier cette transaction',
                           ),
                         ],
                       ),
@@ -871,7 +1106,7 @@ class _BetBalanceScreenState extends State<BetBalanceScreen> {
     );
   }
 
-  Widget _buildTransactionSummaryCard() {
+  Widget _buildEnhancedTransactionSummaryCard() {
     final summary = _calculateBalanceSummary();
     final netBalances = summary['netBalances'] as Map<String, double>;
     final debtors = summary['debtors'] as List<String>;
@@ -879,157 +1114,242 @@ class _BetBalanceScreenState extends State<BetBalanceScreen> {
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
         color: const Color(0xFF1F2937),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(color: const Color(0xFF374151)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.1),
+            blurRadius: 8,
+            offset: const Offset(0, 4),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Icon(Icons.summarize, color: Color(0xFF10B981), size: 24),
-              const SizedBox(width: 12),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [const Color(0xFF10B981), const Color(0xFF059669)],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Icon(Icons.summarize, color: Colors.white, size: 24),
+              ),
+              const SizedBox(width: 16),
               const Text(
                 'Résumé des transactions',
                 style: TextStyle(
-                  fontSize: 18,
+                  fontSize: 20,
                   fontWeight: FontWeight.bold,
                   color: Colors.white,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 24),
           
           if (debtors.isNotEmpty) ...[
-            const Text(
-              'Doivent de l\'argent :',
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-                color: Color(0xFFEF4444),
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: const Color(0xFFEF4444).withOpacity(0.1),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFEF4444).withOpacity(0.3)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.trending_down, color: const Color(0xFFEF4444), size: 20),
+                      const SizedBox(width: 8),
+                      const Text(
+                        'Doivent de l\'argent :',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFFEF4444),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  ...debtors.map((userId) {
+                    final userName = _getUserDisplayName(userId);
+                    final amount = netBalances[userId]!.abs();
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.remove_circle_outline,
+                            color: Color(0xFFEF4444),
+                            size: 16,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              userName,
+                              style: TextStyle(
+                                fontSize: 14,
+                                color: userId == currentUserId 
+                                    ? const Color(0xFF3B82F6)
+                                    : Colors.white,
+                                fontWeight: userId == currentUserId ? FontWeight.bold : FontWeight.normal,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFEF4444),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              '$currencySymbol${amount.toStringAsFixed(2)}',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+                ],
               ),
             ),
-            const SizedBox(height: 8),
-            ...debtors.map((userId) {
-              final userName = _getUserDisplayName(userId);
-              final amount = netBalances[userId]!.abs();
-              return Container(
-                margin: const EdgeInsets.only(bottom: 4),
-                child: Row(
-                  children: [
-                    const Icon(
-                      Icons.remove_circle_outline,
-                      color: Color(0xFFEF4444),
-                      size: 16,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        userName,
-                        style: TextStyle(
-                          fontSize: 14,
-                          color: userId == currentUserId 
-                              ? const Color(0xFF3B82F6)
-                              : Colors.white,
-                          fontWeight: userId == currentUserId ? FontWeight.bold : FontWeight.normal,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      '$currencySymbol${amount.toStringAsFixed(2)}',
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFFEF4444),
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            }),
             const SizedBox(height: 16),
           ],
           
           if (creditors.isNotEmpty) ...[
-            const Text(
-              'Vont recevoir de l\'argent :',
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-                color: Color(0xFF00FFAA),
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: const Color(0xFF00FFAA).withOpacity(0.1),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFF00FFAA).withOpacity(0.3)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.trending_up, color: const Color(0xFF00FFAA), size: 20),
+                      const SizedBox(width: 8),
+                      const Text(
+                        'Vont recevoir de l\'argent :',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF00FFAA),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  ...creditors.map((userId) {
+                    final userName = _getUserDisplayName(userId);
+                    final amount = netBalances[userId]!;
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.add_circle_outline,
+                            color: Color(0xFF00FFAA),
+                            size: 16,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              userName,
+                              style: TextStyle(
+                                fontSize: 14,
+                                color: userId == currentUserId 
+                                    ? const Color(0xFF3B82F6)
+                                    : Colors.white,
+                                fontWeight: userId == currentUserId ? FontWeight.bold : FontWeight.normal,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF00FFAA),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              '$currencySymbol${amount.toStringAsFixed(2)}',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+                ],
               ),
             ),
-            const SizedBox(height: 8),
-            ...creditors.map((userId) {
-              final userName = _getUserDisplayName(userId);
-              final amount = netBalances[userId]!;
-              return Container(
-                margin: const EdgeInsets.only(bottom: 4),
-                child: Row(
-                  children: [
-                    const Icon(
-                      Icons.add_circle_outline,
-                      color: Color(0xFF00FFAA),
-                      size: 16,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        userName,
-                        style: TextStyle(
-                          fontSize: 14,
-                          color: userId == currentUserId 
-                              ? const Color(0xFF3B82F6)
-                              : Colors.white,
-                          fontWeight: userId == currentUserId ? FontWeight.bold : FontWeight.normal,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      '$currencySymbol${amount.toStringAsFixed(2)}',
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFF00FFAA),
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            }),
           ],
           
           if (debtors.isEmpty && creditors.isEmpty) ...[
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(24),
               decoration: BoxDecoration(
-                color: const Color(0xFF374151),
-                borderRadius: BorderRadius.circular(8),
+                gradient: LinearGradient(
+                  colors: [
+                    const Color(0xFF374151),
+                    const Color(0xFF4B5563),
+                  ],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                borderRadius: BorderRadius.circular(16),
               ),
-              child: const Column(
+              child: Column(
                 children: [
-                  Icon(Icons.balance, color: Color(0xFF6B7280), size: 32),
-                  SizedBox(height: 8),
-                  Text(
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF6B7280).withOpacity(0.2),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(Icons.balance, color: Color(0xFF6B7280), size: 32),
+                  ),
+                  const SizedBox(height: 16),
+                  const Text(
                     'Aucune transaction nécessaire',
                     style: TextStyle(
-                      fontSize: 16,
+                      fontSize: 18,
                       fontWeight: FontWeight.w600,
                       color: Colors.white,
                     ),
                   ),
-                  Text(
+                  const SizedBox(height: 8),
+                  const Text(
                     'Tous les participants sont à l\'équilibre',
                     style: TextStyle(
                       fontSize: 14,
@@ -1045,52 +1365,74 @@ class _BetBalanceScreenState extends State<BetBalanceScreen> {
     );
   }
 
-  Widget _buildActionButtons() {
+  Widget _buildEnhancedActionButtons() {
     return Column(
       children: [
-        // Bouton partager les résultats
-        SizedBox(
+        // Bouton partager les résultats amélioré
+        Container(
           width: double.infinity,
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: [const Color(0xFF10B981), const Color(0xFF059669)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            borderRadius: BorderRadius.circular(16),
+            boxShadow: [
+              BoxShadow(
+                color: const Color(0xFF10B981).withOpacity(0.3),
+                blurRadius: 12,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
           child: ElevatedButton.icon(
             onPressed: _shareResults,
-            icon: const Icon(Icons.share, color: Colors.white),
+            icon: const Icon(Icons.share, color: Colors.white, size: 24),
             label: const Text(
               'Partager les résultats',
               style: TextStyle(
-                fontSize: 16,
+                fontSize: 18,
                 fontWeight: FontWeight.w600,
                 color: Colors.white,
               ),
             ),
             style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF10B981),
-              padding: const EdgeInsets.symmetric(vertical: 16),
+              backgroundColor: Colors.transparent,
+              shadowColor: Colors.transparent,
+              padding: const EdgeInsets.symmetric(vertical: 20),
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(16),
               ),
             ),
           ),
         ),
-  
-        const SizedBox(height: 12),      
-        // Bouton retour à l'accueil
-        SizedBox(
+
+        const SizedBox(height: 16),
+        
+        // Bouton retour à l'accueil amélioré
+        Container(
           width: double.infinity,
+          decoration: BoxDecoration(
+            color: const Color(0xFF374151),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: const Color(0xFF6B7280)),
+          ),
           child: TextButton.icon(
             onPressed: _navigateToHome,
-            icon: const Icon(Icons.home, color: Color(0xFF6B7280)),
+            icon: const Icon(Icons.home, color: Color(0xFF9CA3AF), size: 24),
             label: const Text(
               'Retour à l\'accueil',
               style: TextStyle(
-                fontSize: 16,
+                fontSize: 18,
                 fontWeight: FontWeight.w600,
-                color: Color(0xFF6B7280),
+                color: Color(0xFF9CA3AF),
               ),
             ),
             style: TextButton.styleFrom(
-              padding: const EdgeInsets.symmetric(vertical: 16),
+              padding: const EdgeInsets.symmetric(vertical: 20),
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(16),
               ),
             ),
           ),
@@ -1136,19 +1478,50 @@ class _BetBalanceScreenState extends State<BetBalanceScreen> {
   Widget _buildLoadingScreen() {
     return Scaffold(
       backgroundColor: const Color(0xFF111827),
-      body: const Center(
+      body: Center(
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            CircularProgressIndicator(
-              valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF10B981)),
+            Container(
+              padding: const EdgeInsets.all(32),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [
+                    const Color(0xFF1F2937),
+                    const Color(0xFF374151),
+                  ],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                borderRadius: BorderRadius.circular(20),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withOpacity(0.3),
+                    blurRadius: 15,
+                    offset: const Offset(0, 8),
+                  ),
+                ],
+              ),
+              child: const CircularProgressIndicator(
+                valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF10B981)),
+                strokeWidth: 4,
+              ),
             ),
-            SizedBox(height: 16),
-            Text(
+            const SizedBox(height: 32),
+            const Text(
               'Chargement des résultats...',
               style: TextStyle(
                 color: Colors.white,
-                fontSize: 16,
+                fontSize: 20,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Calcul des balances en cours',
+              style: TextStyle(
+                color: Color(0xFF9CA3AF),
+                fontSize: 14,
               ),
             ),
           ],
@@ -1166,44 +1539,107 @@ class _BetBalanceScreenState extends State<BetBalanceScreen> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const Icon(
-                Icons.error_outline,
-                color: Color(0xFFEF4444),
-                size: 64,
+              Container(
+                padding: const EdgeInsets.all(32),
+                decoration: BoxDecoration(
+                  color: Colors.red.withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: Colors.red),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.red.withOpacity(0.2),
+                      blurRadius: 15,
+                      offset: const Offset(0, 8),
+                    ),
+                  ],
+                ),
+                child: const Icon(
+                  Icons.error_outline,
+                  color: Colors.red,
+                  size: 64,
+                ),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 32),
               Text(
                 errorMessage ?? 'Une erreur est survenue',
                 style: const TextStyle(
                   color: Colors.white,
-                  fontSize: 18,
+                  fontSize: 20,
                   fontWeight: FontWeight.w600,
                 ),
                 textAlign: TextAlign.center,
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 32),
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  ElevatedButton(
-                    onPressed: _navigateToHome,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF6B7280),
+                  Container(
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF6B7280),
+                      borderRadius: BorderRadius.circular(12),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFF6B7280).withOpacity(0.3),
+                          blurRadius: 8,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
                     ),
-                    child: const Text(
-                      'Retour à l\'accueil',
-                      style: TextStyle(color: Colors.white),
+                    child: ElevatedButton.icon(
+                      onPressed: _navigateToHome,
+                      icon: const Icon(Icons.home, color: Colors.white),
+                      label: const Text(
+                        'Retour à l\'accueil',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.transparent,
+                        shadowColor: Colors.transparent,
+                        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 16),
-                  ElevatedButton(
-                    onPressed: _loadBetData,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF10B981),
+                  Container(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [const Color(0xFF10B981), const Color(0xFF059669)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                      borderRadius: BorderRadius.circular(12),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFF10B981).withOpacity(0.3),
+                          blurRadius: 8,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
                     ),
-                    child: const Text(
-                      'Réessayer',
-                      style: TextStyle(color: Colors.white),
+                    child: ElevatedButton.icon(
+                      onPressed: _loadBetData,
+                      icon: const Icon(Icons.refresh, color: Colors.white),
+                      label: const Text(
+                        'Réessayer',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.transparent,
+                        shadowColor: Colors.transparent,
+                        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
                     ),
                   ),
                 ],
@@ -1213,5 +1649,11 @@ class _BetBalanceScreenState extends State<BetBalanceScreen> {
         ),
       ),
     );
+  }
+
+  @override
+  void dispose() {
+    _celebrationController.dispose();
+    super.dispose();
   }
 }

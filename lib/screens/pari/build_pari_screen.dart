@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../services/bet_service.dart';
+import '../../services/token_service.dart';
 
 class BuildPariScreen extends StatefulWidget {
   const BuildPariScreen({super.key});
@@ -11,38 +12,41 @@ class BuildPariScreen extends StatefulWidget {
 class _BuildPariScreenState extends State<BuildPariScreen> {
   final _formKey = GlobalKey<FormState>();
   final _nomController = TextEditingController();
-  final _descriptionController = TextEditingController();
-  String _selectedTheme = '';
-  String _selectedDevise = '';
-  final TextEditingController _customThemeController = TextEditingController();
-  final TextEditingController _customDeviseController = TextEditingController();
   bool _isLoading = false;
 
   final BetService _betService = BetService();
+  final TokenService _tokenService = TokenService();
 
-  final List<String> _themes = [
-    'Sport',
-    'Politique',
-    'Divertissement',
-    'Technologie',
-    'Économie',
-    'Autre'
-  ];
+  // Variables pour les jetons
+  int _tokenAmount = 10; // Montant par défaut
+  int _currentTokenBalance = 0;
+  bool _isLoadingTokens = true;
 
-  final List<Map<String, String>> _devises = [
-    {'code': 'EUR', 'name': 'Euro (€)', 'symbol': '€'},
-    {'code': 'Pinte', 'name': 'Pinte', 'symbol': '🍺'},
-    {'code': 'GBP', 'name': 'Livre sterling (£)', 'symbol': '£'},
-    {'code': 'CHF', 'name': 'Franc suisse (CHF)', 'symbol': 'CHF'},
-    {'code': 'OTHER', 'name': 'Autre devise', 'symbol': ''},
-  ];
+  @override
+  void initState() {
+    super.initState();
+    _loadTokenBalance();
+  }
+
+  // Charger le solde de jetons
+  Future<void> _loadTokenBalance() async {
+    try {
+      final balance = await _tokenService.getUserTokenBalance();
+      setState(() {
+        _currentTokenBalance = balance;
+        _isLoadingTokens = false;
+      });
+    } catch (e) {
+      setState(() {
+        _isLoadingTokens = false;
+      });
+      print('Erreur lors du chargement du solde: $e');
+    }
+  }
 
   @override
   void dispose() {
     _nomController.dispose();
-    _descriptionController.dispose();
-    _customThemeController.dispose();
-    _customDeviseController.dispose();
     super.dispose();
   }
 
@@ -50,7 +54,6 @@ class _BuildPariScreenState extends State<BuildPariScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Color(0xFF2D3748),
-      // Importante: Cette propriété évite le redimensionnement quand le clavier s'ouvre
       resizeToAvoidBottomInset: true,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
@@ -60,7 +63,7 @@ class _BuildPariScreenState extends State<BuildPariScreen> {
           onPressed: () => Navigator.pop(context),
         ),
         title: Text(
-          'Création de pari',
+          'Créer un pari',
           style: TextStyle(
             color: Colors.white,
             fontSize: 20,
@@ -84,12 +87,10 @@ class _BuildPariScreenState extends State<BuildPariScreen> {
           child: LayoutBuilder(
             builder: (context, constraints) {
               return SingleChildScrollView(
-                // Permet le scroll quand le clavier est ouvert
                 padding: EdgeInsets.all(24.0),
                 child: ConstrainedBox(
-                  // Assure une hauteur minimale
                   constraints: BoxConstraints(
-                    minHeight: constraints.maxHeight - 48, // 48 = padding total
+                    minHeight: constraints.maxHeight - 48,
                   ),
                   child: IntrinsicHeight(
                     child: Form(
@@ -97,109 +98,127 @@ class _BuildPariScreenState extends State<BuildPariScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
+                          // Affichage du solde de jetons
+                          Container(
+                            padding: const EdgeInsets.all(16),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF10B981).withOpacity(0.2),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: const Color(0xFF10B981)),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(Icons.monetization_on, color: Colors.amber, size: 24),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      const Text(
+                                        'Votre solde de jetons',
+                                        style: TextStyle(
+                                          color: Colors.white70,
+                                          fontSize: 14,
+                                        ),
+                                      ),
+                                      _isLoadingTokens
+                                          ? const SizedBox(
+                                              width: 20,
+                                              height: 20,
+                                              child: CircularProgressIndicator(
+                                                strokeWidth: 2,
+                                                valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF10B981)),
+                                              ),
+                                            )
+                                          : Text(
+                                              '$_currentTokenBalance jetons',
+                                              style: const TextStyle(
+                                                color: Color(0xFF10B981),
+                                                fontSize: 18,
+                                                fontWeight: FontWeight.bold,
+                                              ),
+                                            ),
+                                    ],
+                                  ),
+                                ),
+                                IconButton(
+                                  onPressed: _loadTokenBalance,
+                                  icon: Icon(
+                                    Icons.refresh,
+                                    color: Color(0xFF10B981),
+                                  ),
+                                  tooltip: 'Actualiser le solde',
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 24),
+                          
                           // Nom/Intitulé
                           _buildInputField(
                             controller: _nomController,
-                            label: 'Nom/Intitulé',
+                            label: 'Nom du pari',
                             hint: 'Donnez un titre à votre pari',
                             validator: (value) {
                               if (value == null || value.isEmpty) {
                                 return 'Veuillez saisir un nom pour le pari';
                               }
+                              if (value.length < 3) {
+                                return 'Le nom doit contenir au moins 3 caractères';
+                              }
                               return null;
                             },
                           ),
-                          
                           SizedBox(height: 20),
                           
-                          // Description
-                          // _buildInputField(
-                          //   controller: _descriptionController,
-                          //   label: 'Description',
-                          //   hint: 'Décrivez les détails de votre pari',
-                          //   maxLines: 3,
-                          //   validator: (value) {
-                          //     if (value == null || value.isEmpty) {
-                          //       return 'Veuillez ajouter une description';
-                          //     }
-                          //     return null;
-                          //   },
-                          // ),
-                          
-                          SizedBox(height: 20),
-                          
-                          // Thème
-                          _buildThemeSelector(),
-                          if (_selectedTheme == 'Autre')
-                            Padding(
-                              padding: const EdgeInsets.only(top: 12.0),
-                              child: _buildInputField(
-                                controller: _customThemeController,
-                                label: 'Thème personnalisé',
-                                hint: 'Entrez votre thème',
-                                validator: (value) {
-                                  if (_selectedTheme == 'Autre' && (value == null || value.isEmpty)) {
-                                    return 'Veuillez saisir un thème personnalisé';
-                                  }
-                                  return null;
-                                },
-                              ),
-                            ),
-                          
-                          SizedBox(height: 20),
-                          
-                          // Devise
-                          _buildDeviseSelector(),
-                          if (_selectedDevise == 'OTHER')
-                            Padding(
-                              padding: const EdgeInsets.only(top: 12.0),
-                              child: _buildInputField(
-                                controller: _customDeviseController,
-                                label: 'Devise personnalisée',
-                                hint: 'Entrez votre devise',
-                                validator: (value) {
-                                  if (_selectedDevise == 'OTHER' && (value == null || value.isEmpty)) {
-                                    return 'Veuillez saisir une devise personnalisée';
-                                  }
-                                  return null;
-                                },
-                              ),
-                            ),
-                          
-                          // Espace flexible qui s'adapte
+                          // Sélecteur de montant en jetons
+                          _buildTokenAmountSelector(),
+
                           Expanded(
-                            child: SizedBox(height: 40), // Espace minimum
+                            child: SizedBox(height: 40),
                           ),
                           
-                          // Bouton Suivant
+                          // Message d'information
+                          Container(
+                            padding: const EdgeInsets.all(12),
+                            margin: const EdgeInsets.only(bottom: 20),
+                            decoration: BoxDecoration(
+                              color: Colors.blue.withOpacity(0.2),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: Colors.blue.withOpacity(0.5)),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(Icons.info_outline, color: Colors.blue, size: 20),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Text(
+                                    'Les jetons seront bloqués jusqu\'à la résolution du pari',
+                                    style: TextStyle(
+                                      color: Colors.blue,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          
+                          // Bouton Créer le pari
                           SizedBox(
                             height: 56,
                             child: ElevatedButton(
-                              onPressed: _isLoading ? null : () {
-                                if (_formKey.currentState!.validate() && 
-                                    _selectedTheme.isNotEmpty && 
-                                    _selectedDevise.isNotEmpty) {
-                                  _createPari();
-                                } else {
-                                  String message = '';
-                                  if (_selectedTheme.isEmpty) {
-                                    message = 'Veuillez sélectionner un thème';
-                                  } else if (_selectedDevise.isEmpty) {
-                                    message = 'Veuillez sélectionner une devise';
-                                  }
-                                  
-                                  if (message.isNotEmpty) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                        content: Text(message),
-                                        backgroundColor: Colors.red,
-                                      ),
-                                    );
-                                  }
-                                }
-                              },
+                              onPressed: _isLoading || _tokenAmount > _currentTokenBalance || _currentTokenBalance == 0
+                                  ? null 
+                                  : () {
+                                      if (_formKey.currentState!.validate()) {
+                                        _createPari();
+                                      }
+                                    },
                               style: ElevatedButton.styleFrom(
-                                backgroundColor: _isLoading ? Colors.grey : Color(0xFF48BB78),
+                                backgroundColor: _isLoading || _tokenAmount > _currentTokenBalance || _currentTokenBalance == 0
+                                    ? Colors.grey 
+                                    : Color(0xFF48BB78),
                                 foregroundColor: Colors.white,
                                 shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(12),
@@ -211,12 +230,19 @@ class _BuildPariScreenState extends State<BuildPariScreen> {
                                       valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
                                       strokeWidth: 2,
                                     )
-                                  : Text(
-                                      'Suivant',
-                                      style: TextStyle(
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.w600,
-                                      ),
+                                  : Row(
+                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      children: [
+                                        Icon(Icons.add_circle_outline),
+                                        const SizedBox(width: 8),
+                                        Text(
+                                          'Créer le pari ($_tokenAmount jetons)',
+                                          style: TextStyle(
+                                            fontSize: 16,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ],
                                     ),
                             ),
                           ),
@@ -229,6 +255,208 @@ class _BuildPariScreenState extends State<BuildPariScreen> {
                 ),
               );
             },
+          ),
+        ),
+      ),
+    );
+  }
+
+  // Sélecteur de montant en jetons
+  Widget _buildTokenAmountSelector() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Montant de la mise (en jetons)',
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: 16,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+        SizedBox(height: 12),
+        
+        // Sélecteur rapide
+        if (_currentTokenBalance > 0) ...[
+          Row(
+            children: [
+              if (_currentTokenBalance >= 5) _buildQuickTokenButton(5),
+              if (_currentTokenBalance >= 5) const SizedBox(width: 8),
+              if (_currentTokenBalance >= 10) _buildQuickTokenButton(10),
+              if (_currentTokenBalance >= 10) const SizedBox(width: 8),
+              if (_currentTokenBalance >= 25) _buildQuickTokenButton(25),
+              if (_currentTokenBalance >= 25) const SizedBox(width: 8),
+              if (_currentTokenBalance >= 50) _buildQuickTokenButton(50),
+            ],
+          ),
+          const SizedBox(height: 16),
+        ],
+        
+        // Slider personnalisé
+        Container(
+          padding: EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: Color(0xFF4A5568),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: _tokenAmount <= _currentTokenBalance 
+                  ? Color(0xFF48BB78) 
+                  : Colors.red, 
+              width: 2
+            ),
+          ),
+          child: Column(
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Montant personnalisé',
+                    style: TextStyle(color: Colors.white70, fontSize: 14),
+                  ),
+                  Container(
+                    padding: EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: _tokenAmount <= _currentTokenBalance 
+                          ? Color(0xFF48BB78) 
+                          : Colors.red,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.monetization_on, color: Colors.amber, size: 16),
+                        const SizedBox(width: 4),
+                        Text(
+                          '$_tokenAmount',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              if (_currentTokenBalance > 0) ...[
+                Slider(
+                  value: _tokenAmount.toDouble().clamp(1, _currentTokenBalance.toDouble()),
+                  min: 1,
+                  max: _currentTokenBalance.toDouble().clamp(1, 1000),
+                  divisions: (_currentTokenBalance.clamp(1, 100) - 1).clamp(1, 99),
+                  activeColor: _tokenAmount <= _currentTokenBalance 
+                      ? Color(0xFF48BB78) 
+                      : Colors.red,
+                  inactiveColor: Colors.white24,
+                  onChanged: (value) {
+                    setState(() {
+                      _tokenAmount = value.round();
+                    });
+                  },
+                ),
+                Text(
+                  'Maximum: $_currentTokenBalance jetons',
+                  style: TextStyle(color: Colors.white54, fontSize: 12),
+                ),
+              ] else ...[
+                const SizedBox(height: 20),
+                Text(
+                  'Vous n\'avez pas de jetons disponibles',
+                  style: TextStyle(color: Colors.red, fontSize: 14),
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 8),
+                ElevatedButton(
+                  onPressed: () {
+                    Navigator.pushNamed(context, '/tokens');
+                  },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Color(0xFF10B981),
+                    foregroundColor: Colors.white,
+                  ),
+                  child: Text('Gagner des jetons'),
+                ),
+              ],
+            ],
+          ),
+        ),
+        
+        // Validation du montant
+        if (_tokenAmount > _currentTokenBalance && _currentTokenBalance > 0) ...[
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: Colors.red.withOpacity(0.2),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: Colors.red),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.warning, color: Colors.red, size: 16),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Solde insuffisant. Vous avez $_currentTokenBalance jetons.',
+                    style: const TextStyle(color: Colors.red, fontSize: 12),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  // Bouton de sélection rapide de jetons
+  Widget _buildQuickTokenButton(int amount) {
+    final isSelected = _tokenAmount == amount;
+    final canAfford = amount <= _currentTokenBalance;
+    
+    return Expanded(
+      child: GestureDetector(
+        onTap: canAfford ? () {
+          setState(() {
+            _tokenAmount = amount;
+          });
+        } : null,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          decoration: BoxDecoration(
+            color: isSelected 
+                ? Color(0xFF48BB78) 
+                : (canAfford ? Color(0xFF4A5568) : Colors.grey.withOpacity(0.3)),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: isSelected 
+                  ? Color(0xFF48BB78) 
+                  : (canAfford ? Color(0xFF6B7280) : Colors.grey),
+              width: 2,
+            ),
+          ),
+          child: Column(
+            children: [
+              Icon(
+                Icons.monetization_on, 
+                color: canAfford 
+                    ? (isSelected ? Colors.white : Colors.amber) 
+                    : Colors.grey,
+                size: 20,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '$amount',
+                style: TextStyle(
+                  color: canAfford 
+                      ? (isSelected ? Colors.white : Colors.white70) 
+                      : Colors.grey,
+                  fontSize: 14,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -289,141 +517,7 @@ class _BuildPariScreenState extends State<BuildPariScreen> {
     );
   }
 
-  Widget _buildThemeSelector() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Thème (facultatif)',
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: 16,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-        SizedBox(height: 8),
-        Container(
-          padding: EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-          decoration: BoxDecoration(
-            color: Color(0xFF4A5568),
-            borderRadius: BorderRadius.circular(12),
-            border: _selectedTheme.isEmpty 
-                ? null 
-                : Border.all(color: Color(0xFF48BB78), width: 2),
-          ),
-          child: DropdownButtonHideUnderline(
-            child: DropdownButton<String>(
-              isExpanded: true,
-              value: _selectedTheme.isEmpty ? null : _selectedTheme,
-              hint: Text(
-                'Sélectionnez un thème',
-                style: TextStyle(color: Colors.grey[400]),
-              ),
-              dropdownColor: Color(0xFF4A5568),
-              icon: Icon(Icons.arrow_drop_down, color: Colors.white),
-              style: TextStyle(color: Colors.white),
-              items: _themes.map((String theme) {
-                return DropdownMenuItem<String>(
-                  value: theme,
-                  child: Text(theme),
-                );
-              }).toList(),
-              onChanged: (String? newValue) {
-                setState(() {
-                  _selectedTheme = newValue ?? '';
-                });
-              },
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildDeviseSelector() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Devise',
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: 16,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-        SizedBox(height: 8),
-        Container(
-          padding: EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-          decoration: BoxDecoration(
-            color: Color(0xFF4A5568),
-            borderRadius: BorderRadius.circular(12),
-            border: _selectedDevise.isEmpty 
-                ? Border.all(color: Colors.red.withOpacity(0.5), width: 1)
-                : Border.all(color: Color(0xFF48BB78), width: 2),
-          ),
-          child: DropdownButtonHideUnderline(
-            child: DropdownButton<String>(
-              isExpanded: true,
-              value: _selectedDevise.isEmpty ? null : _selectedDevise,
-              hint: Text(
-                'Sélectionnez une devise',
-                style: TextStyle(color: Colors.grey[400]),
-              ),
-              dropdownColor: Color(0xFF4A5568),
-              icon: Icon(Icons.arrow_drop_down, color: Colors.white),
-              style: TextStyle(color: Colors.white),
-              items: _devises.map((Map<String, String> devise) {
-                return DropdownMenuItem<String>(
-                  value: devise['code'],
-                  child: Row(
-                    children: [
-                      SizedBox(
-                        width: 40,
-                        child: Text(
-                          devise['symbol']!,
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 16,
-                          ),
-                        ),
-                      ),
-                      SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          devise['name']!,
-                          style: TextStyle(fontSize: 14),
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              }).toList(),
-              onChanged: (String? newValue) {
-                setState(() {
-                  _selectedDevise = newValue ?? '';
-                });
-              },
-            ),
-          ),
-        ),
-        if (_selectedDevise.isEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 8, left: 16),
-            child: Text(
-              'Veuillez sélectionner une devise',
-              style: TextStyle(
-                color: Colors.red,
-                fontSize: 12,
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-
   void _createPari() async {
-    // Fermer le clavier avant de procéder
     FocusScope.of(context).unfocus();
     
     setState(() {
@@ -431,58 +525,41 @@ class _BuildPariScreenState extends State<BuildPariScreen> {
     });
 
     try {
-      // Déterminer le thème à utiliser
-      String themeToUse = _selectedTheme == 'Autre'
-          ? _customThemeController.text.trim()
-          : _selectedTheme;
-
-      // Déterminer la devise à utiliser
-      Map<String, String> deviseInfo;
-      if (_selectedDevise == 'OTHER') {
-        deviseInfo = {
-          'code': 'OTHER',
-          'name': _customDeviseController.text.trim(),
-          'symbol': '',
-        };
-      } else {
-        deviseInfo = _devises.firstWhere(
-          (devise) => devise['code'] == _selectedDevise,
-          orElse: () => {'code': 'EUR', 'name': 'Euro (€)', 'symbol': '€'},
-        );
+      // Vérifier une dernière fois le solde
+      if (_tokenAmount > _currentTokenBalance) {
+        throw Exception('Solde de jetons insuffisant');
       }
 
-      // Création du pari via le service
-      String betId = await _betService.createBet(
+      // Créer le pari avec les jetons
+      final betId = await _betService.createBetWithTokens(
         nom: _nomController.text.trim(),
-        description: _descriptionController.text.trim(),
-        theme: themeToUse,
-        devise: 0.0,
+        description: 'Pari créé avec ${_tokenAmount} jetons', // Description automatique
+        theme: 'Général', // Thème par défaut
+        tokenAmount: _tokenAmount,
       );
 
-      // Mise à jour avec les informations de devise
-      await _betService.updateBet(betId, {
-        'deviseInfo': {
-          'code': deviseInfo['code'],
-          'name': deviseInfo['name'],
-          'symbol': deviseInfo['symbol'],
-        },
-      });
-
       if (context.mounted) {
-        Navigator.pushNamed(
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Pari créé avec $_tokenAmount jetons !'),
+            backgroundColor: Color(0xFF48BB78),
+            duration: const Duration(seconds: 3),
+          ),
+        );
+
+        Navigator.pushReplacementNamed(
           context,
           '/bet_summary',
-          arguments: {
-            'betId': betId,
-          },
+          arguments: {'betId': betId},
         );
       }
     } catch (e) {
-      // Gestion des erreurs
       String errorMessage = 'Erreur lors de la création du pari';
 
       if (e.toString().contains('Utilisateur non connecté')) {
         errorMessage = 'Vous devez être connecté pour créer un pari';
+      } else if (e.toString().contains('Solde de jetons insuffisant')) {
+        errorMessage = 'Solde de jetons insuffisant pour créer ce pari';
       } else if (e.toString().contains('Firebase')) {
         errorMessage = 'Erreur de connexion. Vérifiez votre internet.';
       }

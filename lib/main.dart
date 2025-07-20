@@ -13,6 +13,10 @@ import 'screens/home_screen.dart';
 import 'screens/loading_screen.dart';
 import 'screens/profile/settings_screen.dart';
 import 'screens/profile/profile_screen.dart';
+import 'services/ads_service.dart';
+import 'package:google_mobile_ads/google_mobile_ads.dart';  
+import 'services/token_service.dart';
+import 'screens/token_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -24,6 +28,12 @@ void main() async {
   await Firebase.initializeApp(
     options: DefaultFirebaseOptions.currentPlatform,
   );
+
+    // Initialiser AdMob
+  await MobileAds.instance.initialize();
+  
+  // Initialiser le service de pubs
+  await AdService().initialize();
 
   // Optionnel : délai minimum pour affichage du splash
   await Future.delayed(const Duration(seconds: 2));
@@ -67,6 +77,7 @@ class MyApp extends StatelessWidget {
         '/bet_balance': (context) => const BetBalanceScreen(),
         '/settings': (context) => const SettingsScreen(),
         '/profile': (context) => const ProfileScreen(),
+        '/tokens': (context) => const TokenScreen(),
       },
     );
   }
