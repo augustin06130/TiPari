@@ -15,73 +15,130 @@ import 'screens/profile/settings_screen.dart';
 import 'screens/profile/profile_screen.dart';
 import 'services/ads_service.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';  
-import 'services/token_service.dart';
 import 'screens/token_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Affiche l'écran de chargement immédiatement
-  runApp(const LoadingApp());
-
-  // Initialise Firebase avant de lancer l'app principale
-  await Firebase.initializeApp(
-    options: DefaultFirebaseOptions.currentPlatform,
-  );
-
-    // Initialiser AdMob
-  await MobileAds.instance.initialize();
-  
-  // Initialiser le service de pubs
-  await AdService().initialize();
-
-  // Optionnel : délai minimum pour affichage du splash
-  await Future.delayed(const Duration(seconds: 2));
-
-  // Ensuite, lance l'app principale
+  // Lance l'app avec initialisation différée
   runApp(const MyApp());
-}
-
-// Widget temporaire de chargement
-class LoadingApp extends StatelessWidget {
-  const LoadingApp({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return const MaterialApp(
-      home: LoadingScreen(),
-    );
-  }
 }
 
 class MyApp extends StatelessWidget {
   const MyApp({super.key});
 
+  // Initialise Firebase, AdMob et AdsService
+  Future<void> _initializeApp() async {
+    await Firebase.initializeApp(
+      options: DefaultFirebaseOptions.currentPlatform,
+    );
+    await MobileAds.instance.initialize();
+    await AdService().initialize();
+    await Future.delayed(const Duration(seconds: 2));
+  }
+
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'TiPari',
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.deepPurple),
-        useMaterial3: true,
-      ),
-      home: const AuthWrapper(),
-      routes: {
-        '/login': (context) => const LoginScreen(),
-        '/register': (context) => const RegisterScreen(),
-        '/home': (context) => const HomeScreen(),
-        '/build_pari': (context) => BuildPariScreen(),
-        '/join_bet': (context) => const JoinBetScreen(),
-        '/bet_summary': (context) => const BetSummaryScreen(),
-        '/bet_tracking': (context) => const BetTrackingScreen(),
-        '/bet_balance': (context) => const BetBalanceScreen(),
-        '/settings': (context) => const SettingsScreen(),
-        '/profile': (context) => const ProfileScreen(),
-        '/tokens': (context) => const TokenScreen(),
+    return FutureBuilder(
+      future: _initializeApp(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const MaterialApp(
+            home: LoadingScreen(),
+          );
+        }
+
+        return MaterialApp(
+          title: 'TiPari',
+          theme: ThemeData(
+            colorScheme: ColorScheme.fromSeed(seedColor: Colors.deepPurple),
+            useMaterial3: true,
+          ),
+          home: const AuthWrapper(),
+          routes: {
+            '/login': (context) => const LoginScreen(),
+            '/register': (context) => const RegisterScreen(),
+            '/home': (context) => const HomeScreen(),
+            '/build_pari': (context) => BuildPariScreen(),
+            '/join_bet': (context) => const JoinBetScreen(),
+            '/bet_summary': (context) => const BetSummaryScreen(),
+            '/bet_tracking': (context) => const BetTrackingScreen(),
+            '/bet_balance': (context) => const BetBalanceScreen(),
+            '/settings': (context) => const SettingsScreen(),
+            '/profile': (context) => const ProfileScreen(),
+            '/tokens': (context) => const TokenScreen(),
+          },
+        );
       },
     );
   }
 }
+
+
+// void main() async {
+//   WidgetsFlutterBinding.ensureInitialized();
+
+//   // Affiche l'écran de chargement immédiatement
+//   runApp(const LoadingApp());
+
+//   // Initialise Firebase avant de lancer l'app principale
+//   await Firebase.initializeApp(
+//     options: DefaultFirebaseOptions.currentPlatform,
+//   );
+
+//     // Initialiser AdMob
+//   await MobileAds.instance.initialize();
+  
+//   // Initialiser le service de pubs
+//   await AdService().initialize();
+
+//   // Optionnel : délai minimum pour affichage du splash
+//   await Future.delayed(const Duration(seconds: 2));
+
+//   // Ensuite, lance l'app principale
+//   runApp(const MyApp());
+// }
+
+// // Widget temporaire de chargement
+// class LoadingApp extends StatelessWidget {
+//   const LoadingApp({super.key});
+
+//   @override
+//   Widget build(BuildContext context) {
+//     return const MaterialApp(
+//       home: LoadingScreen(),
+//     );
+//   }
+// }
+
+// class MyApp extends StatelessWidget {
+//   const MyApp({super.key});
+
+//   @override
+//   Widget build(BuildContext context) {
+//     return MaterialApp(
+//       title: 'TiPari',
+//       theme: ThemeData(
+//         colorScheme: ColorScheme.fromSeed(seedColor: Colors.deepPurple),
+//         useMaterial3: true,
+//       ),
+//       home: const AuthWrapper(),
+//       routes: {
+//         '/login': (context) => const LoginScreen(),
+//         '/register': (context) => const RegisterScreen(),
+//         '/home': (context) => const HomeScreen(),
+//         '/build_pari': (context) => BuildPariScreen(),
+//         '/join_bet': (context) => const JoinBetScreen(),
+//         '/bet_summary': (context) => const BetSummaryScreen(),
+//         '/bet_tracking': (context) => const BetTrackingScreen(),
+//         '/bet_balance': (context) => const BetBalanceScreen(),
+//         '/settings': (context) => const SettingsScreen(),
+//         '/profile': (context) => const ProfileScreen(),
+//         '/tokens': (context) => const TokenScreen(),
+//       },
+//     );
+//   }
+// }
 
 class AuthWrapper extends StatelessWidget {
   const AuthWrapper({super.key});
