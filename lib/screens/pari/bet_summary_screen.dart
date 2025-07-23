@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import './bet_balance_screen.dart';
 import '../../services/bet_service.dart';
 import '../../services/auth_service.dart';
 import '../../services/token_service.dart';
 import 'dart:async';
+import 'package:firebase_auth/firebase_auth.dart';
 
 class BetSummaryScreen extends StatefulWidget {
   const BetSummaryScreen({super.key});
@@ -16,7 +18,6 @@ class BetSummaryScreen extends StatefulWidget {
 
 class _BetSummaryScreenState extends State<BetSummaryScreen> with SingleTickerProviderStateMixin {
   final BetService _betService = BetService();
-  final AuthService _authService = AuthService();
   final TokenService _tokenService = TokenService();
   
   late String betId;
@@ -134,45 +135,94 @@ class _BetSummaryScreenState extends State<BetSummaryScreen> with SingleTickerPr
     userTokens.clear();
     totalTokensPot = 0;
     availableMises.clear();
-    userSelectedMises.clear();
+    // ✅ CORRECTION: Ne pas vider userSelectedMises - on va les recharger proprement
+    Map<String, String> existingLocalSelections = Map.from(userSelectedMises);
 
     if (betData == null) return;
 
-    final tokenAmount = (betData!['tokenAmount'] as num?)?.toInt() ?? 10;
-    final creatorUid = betData!['creatorUid'];
-    
-    if (creatorUid != null) {
-      userTokens[creatorUid] = tokenAmount;
-      totalTokensPot += tokenAmount;
+    // Charger les jetons (code existant)
+    if (betData!['userTokenAmounts'] != null && betData!['userTokenAmounts'] is Map) {
+      final userTokenAmounts = Map<String, dynamic>.from(betData!['userTokenAmounts']);
+      userTokenAmounts.forEach((userId, amount) {
+        if (amount is num) {
+          userTokens[userId] = amount.toInt();
+          totalTokensPot += amount.toInt();
+        }
+      });
+      print('✅ Jetons chargés depuis userTokenAmounts: $userTokens');
+    } else {
+      final suggestedAmount = (betData!['tokenAmount'] as num?)?.toInt() ?? 
+                            (betData!['entryTokens'] as num?)?.toInt() ?? 10;
+      
+      final creatorUid = betData!['creatorUid'];
+      if (creatorUid != null) {
+        userTokens[creatorUid] = suggestedAmount;
+        totalTokensPot += suggestedAmount;
+      }
+
+      final participants = List<String>.from(betData!['participants'] ?? []);
+      for (String participantId in participants) {
+        userTokens[participantId] = suggestedAmount;
+        totalTokensPot += suggestedAmount;
+      }
+      print('⚠️ Fallback: jetons calculés avec montant suggéré ($suggestedAmount)');
     }
 
-    final participants = List<String>.from(betData!['participants'] ?? []);
-    for (String participantId in participants) {
-      userTokens[participantId] = tokenAmount;
-      totalTokensPot += tokenAmount;
-    }
-
+    // Recharger les mises disponibles
     if (betData!['mise'] != null && betData!['mise'] is List) {
       final mises = List.from(betData!['mise']);
+      print('🎯 Mises trouvées dans les données: $mises');
+      
       for (var mise in mises) {
+        String miseText = '';
+        
         if (mise is Map && mise['text'] != null) {
-          availableMises.add(mise['text'].toString());
+          miseText = mise['text'].toString().trim();
         } else if (mise is String) {
-          availableMises.add(mise);
+          miseText = mise.trim();
+        }
+        
+        if (miseText.isNotEmpty && !availableMises.contains(miseText)) {
+          availableMises.add(miseText);
         }
       }
+      
+      print('✅ Mises disponibles mises à jour: $availableMises');
     }
 
-    if (betData!['userChoices'] != null && betData!['userChoices'] is Map) {
-      final choices = Map<String, dynamic>.from(betData!['userChoices']);
+    // ✅ CORRECTION PRINCIPALE: Charger TOUTES les sélections depuis Firebase
+    userSelectedMises.clear();
+    
+    // ✅ CORRECTION: Utiliser 'userMiseChoices' au lieu de 'userChoices'
+    if (betData!['userMiseChoices'] != null && betData!['userMiseChoices'] is Map) {
+      final choices = Map<String, dynamic>.from(betData!['userMiseChoices']);
       choices.forEach((userId, userChoice) {
+        String selectedMise = '';
+        
         if (userChoice is List && userChoice.isNotEmpty) {
-          userSelectedMises[userId] = userChoice.first.toString();
+          selectedMise = userChoice.first.toString();
         } else if (userChoice is String && userChoice.isNotEmpty) {
-          userSelectedMises[userId] = userChoice;
+          selectedMise = userChoice;
+        }
+        
+        // ✅ Vérifier que la mise existe encore dans availableMises
+        if (selectedMise.isNotEmpty && availableMises.contains(selectedMise)) {
+          userSelectedMises[userId] = selectedMise;
+          print('✅ Sélection chargée pour $userId: $selectedMise');
         }
       });
     }
+    
+    // ✅ PUIS préserver SEULEMENT la sélection locale de l'utilisateur actuel
+    if (currentUserId != null && 
+        existingLocalSelections.containsKey(currentUserId) &&
+        availableMises.contains(existingLocalSelections[currentUserId]!)) {
+      userSelectedMises[currentUserId!] = existingLocalSelections[currentUserId]!;
+      print('🎯 Sélection locale préservée pour utilisateur actuel: ${existingLocalSelections[currentUserId]}');
+    }
+
+    print('📊 Calcul terminé: ${userTokens.length} participants, $totalTokensPot jetons total, ${availableMises.length} mises');
+    print('🎯 Sélections utilisateur finales (TOUTES): $userSelectedMises');
   }
 
   Future<void> _loadUserNames() async {
@@ -222,113 +272,151 @@ class _BetSummaryScreenState extends State<BetSummaryScreen> with SingleTickerPr
     }
   }
 
-  // NOUVELLE MÉTHODE: Annuler le pari
-  Future<void> _cancelBet() async {
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: const Color(0xFF1F2937),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Row(
-          children: [
-            Icon(Icons.warning, color: Colors.orange, size: 28),
-            const SizedBox(width: 12),
-            const Text('Annuler le pari', style: TextStyle(color: Colors.white)),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Êtes-vous sûr de vouloir annuler ce pari ?',
-              style: const TextStyle(color: Color(0xFFCBD5E1), fontSize: 16),
-            ),
-            const SizedBox(height: 16),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: Colors.orange.withOpacity(0.1),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: Colors.orange.withOpacity(0.3)),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.info_outline, color: Colors.orange, size: 20),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Les jetons seront remboursés à tous les participants.',
-                      style: const TextStyle(color: Colors.orange, fontSize: 12),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Non, garder', style: TextStyle(color: Colors.grey)),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            style: TextButton.styleFrom(foregroundColor: Colors.orange),
-            child: const Text('Oui, annuler'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirm != true) return;
-
-    setState(() {
-      isLoading = true;
-    });
-
+  Future<void> _softRefresh() async {
     try {
-      // Rembourser les jetons à tous les participants
-      final tokenAmount = (betData!['tokenAmount'] as num?)?.toInt() ?? 10;
+      final bet = await _betService.getBetById(betId);
+      final newBetData = bet.data() as Map<String, dynamic>;
       
-      // Rembourser le créateur
-      await _tokenService.addTokens(tokenAmount, 'Remboursement pari annulé: ${betData!['nom']}');
-      
-      // Rembourser les participants
-      final participants = List<String>.from(betData!['participants'] ?? []);
-      for (String participantId in participants) {
-        // Note: Dans une vraie app, il faudrait une méthode pour rembourser d'autres utilisateurs
-        // await _tokenService.addTokensToUser(participantId, tokenAmount, 'Remboursement pari annulé');
+      // Sauvegarder la sélection locale actuelle
+      String? currentUserLocalSelection;
+      if (currentUserId != null && userSelectedMises.containsKey(currentUserId)) {
+        currentUserLocalSelection = userSelectedMises[currentUserId!];
       }
-
-      // Mettre à jour le statut du pari
-      await _betService.updateBet(betId, {
-        'status': 'cancelled',
-        'cancelledAt': FieldValue.serverTimestamp(),
-        'cancelledBy': currentUserId,
-      });
       
-      _showSnackBar('Pari annulé avec succès. Les jetons ont été remboursés.');
+      // Vérifier si les mises ont changé (ajout/suppression par d'autres)
+      final currentMisesCount = availableMises.length;
+      final currentSelectionsCount = userSelectedMises.length;
       
-      // Retourner à l'écran d'accueil après un délai
-      Future.delayed(const Duration(seconds: 2), () {
-        Navigator.pushNamedAndRemoveUntil(
-          context, 
-          '/home', 
-          (route) => false
-        );
-      });
+      betData = newBetData;
+      _calculateTokenTotals();
+      
+      // Restaurer la sélection locale si elle existe encore
+      if (currentUserLocalSelection != null && 
+          availableMises.contains(currentUserLocalSelection)) {
+        userSelectedMises[currentUserId!] = currentUserLocalSelection;
+      }
+      
+      // Si le nombre de mises OU de sélections a changé, mettre à jour l'UI
+      if (availableMises.length != currentMisesCount || 
+          userSelectedMises.length != currentSelectionsCount) {
+        print('🔄 Changements détectés: Mises $currentMisesCount → ${availableMises.length}, Sélections $currentSelectionsCount → ${userSelectedMises.length}');
+        setState(() {}); // Mise à jour de l'UI seulement si nécessaire
+      }
       
     } catch (e) {
-      _showSnackBar('Erreur lors de l\'annulation: $e', isError: true);
-    } finally {
-      setState(() {
-        isLoading = false;
-      });
+      print('❌ Erreur lors du soft refresh: $e');
     }
   }
 
-  // Suite des méthodes existantes avec quelques améliorations UI...
+  // NOUVELLE MÉTHODE: Annuler le pari
+  Future<void> _cancelBet() async {
+  final confirm = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      backgroundColor: const Color(0xFF1F2937),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      title: Row(
+        children: [
+          Icon(Icons.warning, color: Colors.orange, size: 28),
+          const SizedBox(width: 12),
+          const Text('Annuler le pari', style: TextStyle(color: Colors.white)),
+        ],
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Êtes-vous sûr de vouloir annuler ce pari ?',
+            style: const TextStyle(color: Color(0xFFCBD5E1), fontSize: 16),
+          ),
+          const SizedBox(height: 16),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Colors.orange.withOpacity(0.1),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: Colors.orange.withOpacity(0.3)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.info_outline, color: Colors.orange, size: 20),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Les jetons seront automatiquement remboursés à tous les participants.',
+                        style: const TextStyle(color: Colors.orange, fontSize: 12),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Pot total à rembourser: $totalTokensPot jetons',
+                  style: const TextStyle(color: Colors.orange, fontSize: 12, fontWeight: FontWeight.bold),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text('Non, garder', style: TextStyle(color: Colors.grey)),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(context, true),
+          style: TextButton.styleFrom(foregroundColor: Colors.orange),
+          child: const Text('Oui, annuler'),
+        ),
+      ],
+    ),
+  );
+
+  if (confirm != true) return;
+
+  setState(() {
+    isLoading = true;
+  });
+
+  try {
+    // Utiliser la nouvelle méthode de remboursement du BetService
+    await _betService.refundAllParticipantsTokens(
+      betId, 
+      'Remboursement pari annulé: ${betData!['nom']}'
+    );
+
+    // Mettre à jour le statut du pari
+    await _betService.updateBet(betId, {
+      'status': 'cancelled',
+      'cancelledAt': FieldValue.serverTimestamp(),
+      'cancelledBy': currentUserId,
+      'cancelReason': 'Annulé par le créateur',
+    });
+    
+    _showSnackBar('Pari annulé avec succès. $totalTokensPot jetons remboursés.');
+    
+    Future.delayed(const Duration(seconds: 2), () {
+      Navigator.pushNamedAndRemoveUntil(
+        context, 
+        '/home', 
+        (route) => false
+      );
+    });
+    
+  } catch (e) {
+    _showSnackBar('Erreur lors de l\'annulation: $e', isError: true);
+  } finally {
+    setState(() {
+      isLoading = false;
+    });
+  }
+}
+
 
   void _showSnackBar(String message, {bool isError = false}) {
     if (mounted) {
@@ -411,6 +499,8 @@ class _BetSummaryScreenState extends State<BetSummaryScreen> with SingleTickerPr
   Widget _buildQuickActions() {
     if (!_isBetActive() || !isCreator) return Container();
 
+    final canLaunch = _canLaunchBet();
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
@@ -424,8 +514,15 @@ class _BetSummaryScreenState extends State<BetSummaryScreen> with SingleTickerPr
           _buildQuickActionButton(
             icon: Icons.play_arrow,
             label: 'Lancer',
-            color: const Color(0xFF10B981),
-            onTap: _canLaunchBet() ? _launchBet : null,
+            color: canLaunch ? const Color(0xFF10B981) : Colors.grey,
+            onTap: canLaunch ? _launchBet : () {
+              // ✅ AJOUT: Feedback spécifique si impossible de lancer
+              if (availableMises.isEmpty) {
+                _showSnackBar('Ajoutez au moins une mise avant de lancer', isError: true);
+              } else if (!_canLaunchBet()) {
+                _showSnackBar('Tous les participants doivent choisir une mise', isError: true);
+              }
+            },
           ),
           Container(width: 1, height: 24, color: const Color(0xFF374151)),
           _buildQuickActionButton(
@@ -483,18 +580,124 @@ class _BetSummaryScreenState extends State<BetSummaryScreen> with SingleTickerPr
     );
   }
 
+  // ✅ FONCTION À MODIFIER   
   bool _canLaunchBet() {
     final participants = List<String>.from(betData!['participants'] ?? []);
-    return participants.isNotEmpty;
+    final creatorUid = betData!['creatorUid'];
+    
+    print('🔍 Vérification des conditions de lancement:');
+    print('   - Participants: ${participants.length}');
+    print('   - Mises disponibles: ${availableMises.length}');
+    print('   - Sélections utilisateur: $userSelectedMises');
+    
+    // Vérifier qu'il y a au moins 1 participant (+ créateur)
+    if (participants.isEmpty) {
+      print('❌ Aucun participant');
+      return false;
+    }
+    
+    // Vérifier que des mises sont disponibles
+    if (availableMises.isEmpty) {
+      print('❌ Aucune mise disponible');
+      return false;
+    }
+    
+    // Vérifier que TOUS les utilisateurs ont choisi une mise
+    final allUsers = <String>[];
+    if (creatorUid != null) allUsers.add(creatorUid);
+    allUsers.addAll(participants);
+    
+    print('   - Tous les utilisateurs: $allUsers');
+    
+    for (String userId in allUsers) {
+      // Vérifier d'abord dans les sélections locales (priorité)
+      if (userSelectedMises.containsKey(userId) && 
+          userSelectedMises[userId] != null && 
+          userSelectedMises[userId]!.isNotEmpty) {
+        print('✅ $userId a choisi: ${userSelectedMises[userId]}');
+        continue;
+      }
+      
+      // ✅ CORRECTION: Vérifier ensuite dans 'userMiseChoices' de Firebase
+      if (betData!['userMiseChoices'] != null) {
+        final firebaseChoices = Map<String, dynamic>.from(betData!['userMiseChoices']);
+        if (firebaseChoices.containsKey(userId)) {
+          final userChoice = firebaseChoices[userId];
+          if (userChoice is List && userChoice.isNotEmpty) {
+            print('✅ $userId a choisi (Firebase): ${userChoice.first}');
+            continue;
+          } else if (userChoice is String && userChoice.isNotEmpty) {
+            print('✅ $userId a choisi (Firebase): $userChoice');
+            continue;
+          }
+        }
+      }
+      
+      // Si on arrive ici, l'utilisateur n'a pas fait de choix
+      print('❌ $userId n\'a pas fait de choix');
+      return false;
+    }
+    
+    print('✅ Toutes les conditions remplies pour lancer le pari');
+    return true;
   }
 
   Future<void> _launchBet() async {
     final participants = List<String>.from(betData!['participants'] ?? []);
+    final creatorUid = betData!['creatorUid'];
+    
+    // CORRECTION 4: Validations renforcées avec messages spécifiques
     if (participants.isEmpty) {
-      _showSnackBar('Il faut au moins 2 participants pour lancer le pari', isError: true);
+      _showSnackBar('Il faut au moins 1 autre participant pour lancer le pari', isError: true);
+      return;
+    }
+    
+    if (availableMises.isEmpty) {
+      _showSnackBar('Il faut au moins une mise disponible pour lancer le pari', isError: true);
+      return;
+    }
+    
+    // Vérifier que tous ont choisi une mise
+    final allUsers = <String>[];
+    if (creatorUid != null) allUsers.add(creatorUid);
+    allUsers.addAll(participants);
+    
+    final usersWithoutChoice = <String>[];
+    
+    for (String userId in allUsers) {
+      bool hasChoice = false;
+      
+      // Vérifier sélections locales
+      if (userSelectedMises.containsKey(userId) && 
+          userSelectedMises[userId] != null && 
+          userSelectedMises[userId]!.isNotEmpty) {
+        hasChoice = true;
+      }
+      
+      // Vérifier Firebase si pas de sélection locale
+      if (!hasChoice && betData!['userChoices'] != null) {
+        final firebaseChoices = Map<String, dynamic>.from(betData!['userChoices']);
+        if (firebaseChoices.containsKey(userId)) {
+          final userChoice = firebaseChoices[userId];
+          if ((userChoice is List && userChoice.isNotEmpty) || 
+              (userChoice is String && userChoice.isNotEmpty)) {
+            hasChoice = true;
+          }
+        }
+      }
+      
+      if (!hasChoice) {
+        final userName = _getUserDisplayName(userId);
+        usersWithoutChoice.add(userName);
+      }
+    }
+    
+    if (usersWithoutChoice.isNotEmpty) {
+      _showSnackBar('Ces participants doivent choisir une mise: ${usersWithoutChoice.join(", ")}', isError: true);
       return;
     }
 
+    // Dialogue de confirmation amélioré
     final confirm = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -526,6 +729,8 @@ class _BetSummaryScreenState extends State<BetSummaryScreen> with SingleTickerPr
                   _buildInfoRow(Icons.account_balance_wallet, 'Pot total', '$totalTokensPot jetons'),
                   const SizedBox(height: 8),
                   _buildInfoRow(Icons.people, 'Participants', '${participants.length + 1}'),
+                  const SizedBox(height: 8),
+                  _buildInfoRow(Icons.how_to_vote, 'Mises', '${availableMises.length}'),
                 ],
               ),
             ),
@@ -555,15 +760,35 @@ class _BetSummaryScreenState extends State<BetSummaryScreen> with SingleTickerPr
     });
 
     try {
+      // CORRECTION 5: Synchroniser les choix locaux avec Firebase avant le lancement
+      Map<String, dynamic> finalUserChoices = {};
+      
+      // Récupérer les choix existants de Firebase
+      if (betData!['userChoices'] != null) {
+        finalUserChoices = Map<String, dynamic>.from(betData!['userChoices']);
+      }
+      
+      // Ajouter/Mettre à jour avec les sélections locales
+      userSelectedMises.forEach((userId, selectedMise) {
+        finalUserChoices[userId] = [selectedMise]; // Format List comme attendu
+      });
+      
       await _betService.updateBet(betId, {
         'status': 'ongoing',
         'launchedAt': FieldValue.serverTimestamp(),
         'launchedBy': currentUserId,
+        'userChoices': finalUserChoices, // ✅ Synchroniser les choix
+        'launchValidation': {
+          'participantCount': participants.length + 1,
+          'totalPot': totalTokensPot,
+          'misesCount': availableMises.length,
+          'allUsersChosen': true,
+          'finalChoices': finalUserChoices,
+        },
       });
       
       _showSnackBar('Pari lancé avec succès !');
       
-      // Navigation vers l'écran de suivi
       Navigator.pushReplacementNamed(
         context,
         '/bet_tracking',
@@ -600,41 +825,34 @@ class _BetSummaryScreenState extends State<BetSummaryScreen> with SingleTickerPr
     );
   }
 
-  Future<void> _joinBetWithTokens() async {
-    final currentBalance = await _tokenService.getUserTokenBalance();
-    final betTokenAmount = (betData!['tokenAmount'] as num?)?.toInt() ?? 10;
-    
-    if (currentBalance < betTokenAmount) {
-      _showSnackBar('Vous n\'avez pas assez de jetons ($betTokenAmount requis)', isError: true);
-      return;
-    }
-
-    setState(() {
-      isLoading = true;
-    });
-
-    try {
-      final success = await _tokenService.deductTokens(
-        betTokenAmount, 
-        'Participation au pari: ${betData!['nom']}'
-      );
-      
-      if (!success) {
-        throw Exception('Erreur lors de la déduction des jetons');
-      }
-
-      await _betService.joinBet(betId);
-
-      _showSnackBar('Vous avez rejoint le pari avec $betTokenAmount jetons !');
-
-    } catch (e) {
-      _showSnackBar('Erreur: $e', isError: true);
-    } finally {
-      setState(() {
-        isLoading = false;
-      });
-    }
+Future<void> _joinBetWithTokens() async {
+  final currentBalance = await _tokenService.getUserTokenBalance();
+  final suggestedAmount = (betData!['tokenAmount'] as num?)?.toInt() ?? 
+                         (betData!['entryTokens'] as num?)?.toInt() ?? 10;
+  
+  if (currentBalance < suggestedAmount) {
+    _showSnackBar('Vous n\'avez pas assez de jetons ($suggestedAmount requis, $currentBalance disponibles)', isError: true);
+    return;
   }
+
+  setState(() {
+    isLoading = true;
+  });
+
+  try {
+    // Utiliser la nouvelle méthode corrigée
+    await _betService.joinBetWithTokens(betId, suggestedAmount);
+
+    _showSnackBar('Vous avez rejoint le pari avec $suggestedAmount jetons !');
+
+  } catch (e) {
+    _showSnackBar('Erreur: $e', isError: true);
+  } finally {
+    setState(() {
+      isLoading = false;
+    });
+  }
+}
 
   void _copyToClipboard(String text) {
     Clipboard.setData(ClipboardData(text: text));
@@ -669,6 +887,39 @@ class _BetSummaryScreenState extends State<BetSummaryScreen> with SingleTickerPr
         return 'ACTIF';
     }
   }
+
+  String _getUserDisplayName(String userId) {
+    // Vérifier d'abord dans userNames
+    if (userNames.containsKey(userId) && 
+        userNames[userId] != null && 
+        userNames[userId]!.isNotEmpty &&
+        userNames[userId] != 'Utilisateur') {
+      return userNames[userId]!;
+    }
+    
+    // Si c'est l'utilisateur actuel, essayer avec FirebaseAuth
+    if (userId == currentUserId) {
+      final currentUser = FirebaseAuth.instance.currentUser;
+      if (currentUser?.displayName != null && currentUser!.displayName!.isNotEmpty) {
+        return currentUser.displayName!;
+      } else if (currentUser?.email != null && currentUser!.email!.isNotEmpty) {
+        return currentUser.email!.split('@')[0];
+      }
+    }
+    
+    // Vérifier dans participantNames du betData
+    if (betData != null && betData!['participantNames'] != null) {
+      final participantNames = Map<String, dynamic>.from(betData!['participantNames']);
+      final name = participantNames[userId]?.toString();
+      if (name != null && name.isNotEmpty && name != 'Utilisateur') {
+        return name;
+      }
+    }
+    
+    // Fallback
+    return 'User_${userId.substring(0, 8)}';
+  }
+
 
   Color _getStatusColor() {
     switch (betData?['status']) {
@@ -733,7 +984,12 @@ class _BetSummaryScreenState extends State<BetSummaryScreen> with SingleTickerPr
     );
   }
 
+  // ✅ FONCTION À MODIFIER
   Widget _buildBetInfoCard() {
+    // Récupérer le montant suggéré 
+    final suggestedAmount = (betData!['tokenAmount'] as num?)?.toInt() ?? 
+                          (betData!['entryTokens'] as num?)?.toInt() ?? 10;
+    
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(20),
@@ -755,8 +1011,11 @@ class _BetSummaryScreenState extends State<BetSummaryScreen> with SingleTickerPr
                     fontWeight: FontWeight.bold,
                     color: Colors.white,
                   ),
+                  maxLines: 2, // ✅ AJOUT: Limiter les lignes
+                  overflow: TextOverflow.ellipsis, // ✅ AJOUT: Gérer l'overflow
                 ),
               ),
+              const SizedBox(width: 8), // ✅ AJOUT: Espacement entre titre et badge
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                 decoration: BoxDecoration(
@@ -770,34 +1029,6 @@ class _BetSummaryScreenState extends State<BetSummaryScreen> with SingleTickerPr
                     fontWeight: FontWeight.bold,
                     color: Colors.white,
                   ),
-                ),
-              ),
-            ],
-          ),
-          
-          const SizedBox(height: 12),
-          
-          Text(
-            betData!['description'] ?? 'Aucune description',
-            style: const TextStyle(
-              fontSize: 14,
-              color: Color(0xFFCBD5E1),
-              height: 1.4,
-            ),
-          ),
-          
-          const SizedBox(height: 12),
-          
-          Row(
-            children: [
-              Icon(Icons.monetization_on, color: Colors.amber, size: 16),
-              const SizedBox(width: 8),
-              Text(
-                'Mise: ${(betData!['tokenAmount'] as num?)?.toInt() ?? 10} jetons par participant',
-                style: const TextStyle(
-                  fontSize: 14,
-                  color: Color(0xFF10B981),
-                  fontWeight: FontWeight.w600,
                 ),
               ),
             ],
@@ -959,6 +1190,7 @@ class _BetSummaryScreenState extends State<BetSummaryScreen> with SingleTickerPr
   Widget _buildParticipantTile(String userId, String userName, {bool isCreator = false}) {
     final isCurrentUser = userId == currentUserId;
     final userTokenAmount = userTokens[userId] ?? 0;
+    final userSelectedMise = userSelectedMises[userId]; // ✅ Récupérer la sélection
     
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
@@ -1062,21 +1294,47 @@ class _BetSummaryScreenState extends State<BetSummaryScreen> with SingleTickerPr
                     ],
                   ),
                 ],
-                if (userSelectedMises.containsKey(userId)) ...[
+                // ✅ CORRECTION: Afficher la sélection de TOUS les utilisateurs
+                if (userSelectedMise != null && userSelectedMise.isNotEmpty) ...[
                   const SizedBox(height: 4),
                   Row(
                     children: [
-                      Icon(Icons.how_to_vote, color: const Color(0xFF3B82F6), size: 12),
+                      Icon(
+                        Icons.how_to_vote, 
+                        color: isCurrentUser ? const Color(0xFF3B82F6) : const Color(0xFF10B981), 
+                        size: 12
+                      ),
                       const SizedBox(width: 4),
                       Expanded(
                         child: Text(
-                          'Mise: ${userSelectedMises[userId]}',
+                          'Mise: $userSelectedMise',
                           style: TextStyle(
                             fontSize: 12,
                             color: isCurrentUser 
                                 ? const Color(0xFF3B82F6)
-                                : const Color(0xFF9CA3AF),
+                                : const Color(0xFF10B981), // ✅ Couleur verte pour les autres
                             fontWeight: FontWeight.w500,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                ] else if (_isBetActive()) ...[
+                  // ✅ NOUVEAU: Afficher "En attente de choix" si pas de sélection
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      Icon(Icons.schedule, color: Colors.orange, size: 12),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Text(
+                          isCurrentUser ? 'Choisissez une mise' : 'En attente de choix...',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Colors.orange,
+                            fontStyle: FontStyle.italic,
                           ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -1388,21 +1646,26 @@ class _BetSummaryScreenState extends State<BetSummaryScreen> with SingleTickerPr
     try {
       await _betService.addMiseToBet(betId, miseText);
       
-      _newMiseController.clear();
-      _showSnackBar('Mise ajoutée avec succès !');
-      
+      // ✅ CORRECTION: Ajouter localement ET faire un soft refresh
       setState(() {
+        availableMises.add(miseText); // Ajout local immédiat
         showAddMise = false;
+        isLoading = false;
       });
       
+      _newMiseController.clear();
+      _showSnackBar('Mise "$miseText" ajoutée avec succès !');
+      
+      // Soft refresh en arrière-plan pour synchroniser
+      _softRefresh();
+      
     } catch (e) {
-      _showSnackBar('Erreur: ${e.toString()}', isError: true);
-    } finally {
       setState(() {
         isLoading = false;
       });
+      _showSnackBar('Erreur: ${e.toString()}', isError: true);
     }
-  }
+    }
 
   Future<void> _selectMise(String mise) async {
     setState(() {
@@ -1412,20 +1675,26 @@ class _BetSummaryScreenState extends State<BetSummaryScreen> with SingleTickerPr
     try {
       await _betService.updateUserMiseChoices(betId, [mise]);
       
+      // ✅ CORRECTION: Mettre à jour localement ET synchroniser immédiatement
       setState(() {
         userSelectedMises[currentUserId!] = mise;
+        isLoading = false;
       });
       
       _showSnackBar('Mise "$mise" sélectionnée !');
       
+      // ✅ IMPORTANT: Faire un soft refresh pour récupérer les autres sélections
+      // mais sans effacer la sélection qu'on vient de faire
+      _softRefresh();
+      
     } catch (e) {
-      _showSnackBar('Erreur: ${e.toString()}', isError: true);
-    } finally {
       setState(() {
         isLoading = false;
       });
+      _showSnackBar('Erreur: ${e.toString()}', isError: true);
     }
   }
+
 
   Future<void> _deleteMise(String mise) async {
     final confirm = await showDialog<bool>(
@@ -1472,14 +1741,20 @@ class _BetSummaryScreenState extends State<BetSummaryScreen> with SingleTickerPr
       
       await _betService.updateBetMises(betId, updatedMises);
       
-      _showSnackBar('Mise supprimée avec succès !');
+      // ✅ CORRECTION: Recharger les données IMMÉDIATEMENT après suppression
+      await _loadBetData();
       
-    } catch (e) {
-      _showSnackBar('Erreur: ${e.toString()}', isError: true);
-    } finally {
       setState(() {
         isLoading = false;
       });
+      
+      _showSnackBar('Mise "$mise" supprimée avec succès !');
+      
+    } catch (e) {
+      setState(() {
+        isLoading = false;
+      });
+      _showSnackBar('Erreur: ${e.toString()}', isError: true);
     }
   }
 
@@ -1683,14 +1958,6 @@ class _BetSummaryScreenState extends State<BetSummaryScreen> with SingleTickerPr
               fontSize: 18,
               fontWeight: FontWeight.bold,
               color: Color(0xFF10B981),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Vous avez misé $tokenAmount jetons',
-            style: const TextStyle(
-              fontSize: 14,
-              color: Color(0xFF34D399),
             ),
           ),
           const SizedBox(height: 12),

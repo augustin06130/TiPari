@@ -81,6 +81,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       // Initialiser le service de pubs
       await _adService.initialize();
       
+      // NOUVEAU: Vérifier l'intégrité des jetons au démarrage
+      await _verifyTokenIntegrity();
+      
       // Écouter les changements de jetons en temps réel
       _tokenSubscription = _tokenService.watchTokenBalance().listen((tokens) {
         if (!_isDisposed) {
@@ -95,6 +98,45 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       await _claimDailyBonusIfAvailable();
     } catch (e) {
       print('Erreur lors de l\'initialisation du système de jetons: $e');
+    }
+  }
+
+  Future<void> _verifyTokenIntegrity() async {
+    try {
+      print('🔍 Vérification de l\'intégrité des jetons...');
+      
+      final result = await _tokenService.verifyAndFixTokenBalance();
+      
+      if (result['success'] == true) {
+        if (result['fixed'] == true) {
+          final oldBalance = result['oldBalance'] ?? 0;
+          final newBalance = result['newBalance'] ?? 0;
+          
+          print('✅ Solde corrigé: $oldBalance → $newBalance');
+          
+          if (mounted) {
+            setState(() {
+              currentTokens = newBalance;
+            });
+            
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  'Solde de jetons corrigé: $newBalance jetons',
+                ),
+                backgroundColor: const Color(0xFF10B981),
+                duration: const Duration(seconds: 3),
+              ),
+            );
+          }
+        } else {
+          print('✅ Solde des jetons cohérent');
+        }
+      } else {
+        print('❌ Erreur vérification: ${result['error']}');
+      }
+    } catch (e) {
+      print('❌ Erreur vérification intégrité: $e');
     }
   }
 
@@ -560,8 +602,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   const SizedBox(height: 24),
 
                   // NOUVEAU: Section Jetons
-                  _buildTokenSection(),
-                  const SizedBox(height: 24),
+                  // _buildTokenSection(),
+                  // const SizedBox(height: 24),
 
                   // Actions (modifié)
                   _buildSectionTitle('Actions'),
@@ -624,35 +666,35 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   // NOUVEAU: Section des jetons
-  Widget _buildTokenSection() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            _buildSectionTitle('Mes Jetons'),
-            TextButton(
-              onPressed: () {
-                Navigator.pushNamed(context, '/tokens');
-              },
-              child: const Text(
-                'Voir plus',
-                style: TextStyle(color: Color(0xFF00FFAA)),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        TokenWidget(
-          showActions: false, // Version simplifiée pour le home
-          onTokensUpdated: () {
-            // Optionnel: action après mise à jour des jetons
-          },
-        ),
-      ],
-    );
-  }
+  // Widget _buildTokenSection() {
+  //   return Column(
+  //     crossAxisAlignment: CrossAxisAlignment.start,
+  //     children: [
+  //       Row(
+  //         mainAxisAlignment: MainAxisAlignment.spaceBetween,
+  //         children: [
+  //           _buildSectionTitle('Mes Jetons'),
+  //           TextButton(
+  //             onPressed: () {
+  //               Navigator.pushNamed(context, '/tokens');
+  //             },
+  //             child: const Text(
+  //               'Voir plus',
+  //               style: TextStyle(color: Color(0xFF00FFAA)),
+  //             ),
+  //           ),
+  //         ],
+  //       ),
+  //       const SizedBox(height: 12),
+  //       TokenWidget(
+  //         showActions: false, // Version simplifiée pour le home
+  //         onTokensUpdated: () {
+  //           // Optionnel: action après mise à jour des jetons
+  //         },
+  //       ),
+  //     ],
+  //   );
+  // }
 
   // MODIFICATION: Header avec jetons
   Widget _buildHeader(User? user, String name) {
@@ -685,36 +727,47 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         Row(
           children: [
             // NOUVEAU: Affichage rapide des jetons
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              decoration: BoxDecoration(
-                color: const Color(0xFF10B981).withOpacity(0.2),
+            Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: () {
+                  Navigator.pushNamed(context, '/tokens');
+                },
                 borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: const Color(0xFF10B981)),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.monetization_on, color: Colors.amber, size: 16),
-                  const SizedBox(width: 4),
-                  isLoadingTokens
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF10B981)),
-                          ),
-                        )
-                      : Text(
-                          currentTokens.toString(),
-                          style: const TextStyle(
-                            color: Color(0xFF10B981),
-                            fontSize: 14,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                ],
+                splashColor: const Color(0xFF10B981).withOpacity(0.3),
+                highlightColor: const Color(0xFF10B981).withOpacity(0.1),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF10B981).withOpacity(0.2),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: const Color(0xFF10B981)),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.monetization_on, color: Colors.amber, size: 16),
+                      const SizedBox(width: 4),
+                      isLoadingTokens
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF10B981)),
+                              ),
+                            )
+                          : Text(
+                              currentTokens.toString(),
+                              style: const TextStyle(
+                                color: Color(0xFF10B981),
+                                fontSize: 14,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                    ],
+                  ),
+                ),
               ),
             ),
             const SizedBox(width: 8),
@@ -765,7 +818,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             onPressed: () {
               _showTokenBetOptions();
             },
-            // icon: Icon(Icons.monetization_on, color: Colors.amber, size: 20),
             label: const Text('Ti Pari ou Ti Pari pas ?'),
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFF10B981),
@@ -779,7 +831,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-// NOUVEAU: Options pour les paris en jetons
+  // NOUVEAU: Options pour les paris en jetons
   void _showTokenBetOptions() {
     showModalBottomSheet(
       context: context,
@@ -787,39 +839,225 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
+      isScrollControlled: true, // ← IMPORTANT: Permet un contrôle total de la hauteur
       builder: (context) {
         return Container(
-          padding: const EdgeInsets.all(20),
+          // Limiter la hauteur maximale à 85% de l'écran
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.of(context).size.height * 0.85,
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              // Handle du modal (barre de glissement)
               Container(
                 width: 40,
                 height: 4,
-                margin: const EdgeInsets.only(bottom: 20),
+                margin: const EdgeInsets.only(top: 12, bottom: 20),
                 decoration: BoxDecoration(
                   color: Colors.white24,
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
               
-              Row(
+              // Contenu scrollable
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      // En-tête
+                      Row(
+                        children: [
+                          Icon(Icons.monetization_on, color: Colors.amber, size: 28),
+                          const SizedBox(width: 12),
+                          const Expanded(
+                            child: Text(
+                              'Paris avec des jetons',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 20,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      
+                      const SizedBox(height: 20),
+                      
+                      // Affichage du solde
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF10B981).withOpacity(0.2),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: const Color(0xFF10B981)),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(Icons.account_balance_wallet, color: const Color(0xFF10B981)),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'Solde actuel: $currentTokens jetons',
+                                style: const TextStyle(
+                                  color: Color(0xFF10B981),
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      
+                      const SizedBox(height: 20),
+                      
+                      // Options du menu
+                      _buildMenuOption(
+                        icon: Icons.add_circle_outline,
+                        iconColor: const Color(0xFF10B981),
+                        title: 'Créer un pari',
+                        subtitle: 'Créez un nouveau pari en utilisant vos jetons',
+                        onTap: () {
+                          Navigator.pop(context);
+                          _navigateToCreateTokenBet();
+                        },
+                      ),
+                      
+                      const SizedBox(height: 12),
+                      
+                      _buildMenuOption(
+                        icon: Icons.search,
+                        iconColor: const Color(0xFF3B82F6),
+                        title: 'Rejoindre un pari',
+                        subtitle: 'Participez à un pari existant avec vos jetons',
+                        onTap: () {
+                          Navigator.pop(context);
+                          _navigateToJoinBet();
+                        },
+                      ),
+                      
+                      const SizedBox(height: 12),
+                      
+                      _buildMenuOption(
+                        icon: Icons.visibility,
+                        iconColor: Colors.orange,
+                        title: 'Gérer mes jetons',
+                        subtitle: 'Voir l\'historique et gagner plus de jetons',
+                        onTap: () {
+                          Navigator.pop(context);
+                          Navigator.pushNamed(context, '/tokens');
+                        },
+                      ),
+                      
+                      // Espacement final pour éviter que le contenu touche le bas
+                      SizedBox(height: MediaQuery.of(context).viewInsets.bottom + 20),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  // Méthode helper pour créer les options de menu
+  Widget _buildMenuOption({
+    required IconData icon,
+    required Color iconColor,
+    required String title,
+    required String subtitle,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: const Color(0xFF374151),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: const Color(0xFF4B5563),
+            width: 1,
+          ),
+        ),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: iconColor.withOpacity(0.2),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Icon(icon, color: iconColor, size: 24),
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(Icons.monetization_on, color: Colors.amber, size: 28),
-                  const SizedBox(width: 12),
-                  const Text(
-                    'Paris avec des jetons',
-                    style: TextStyle(
+                  Text(
+                    title,
+                    style: const TextStyle(
                       color: Colors.white,
-                      fontSize: 20,
-                      fontWeight: FontWeight.bold,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
                     ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    subtitle,
+                    style: const TextStyle(
+                      color: Colors.white70,
+                      fontSize: 13,
+                    ),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ],
               ),
-              
-              const SizedBox(height: 20),
-              
+            ),
+            Icon(
+              Icons.arrow_forward_ios,
+              color: Colors.white38,
+              size: 16,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // NOUVEAU: Navigation vers création de pari en jetons
+  void _navigateToCreateTokenBet() {
+    // Vérification renforcée avant création
+    if (currentTokens < 1) { // Au moins 1 jeton requis
+      showDialog(
+        context: context,
+        builder: (context) => AlertDialog(
+          backgroundColor: const Color(0xFF1F2937),
+          title: Row(
+            children: [
+              Icon(Icons.warning, color: Colors.orange, size: 24),
+              const SizedBox(width: 12),
+              const Text('Jetons insuffisants', style: TextStyle(color: Colors.white)),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'Vous avez besoin d\'au moins 1 jeton pour créer un pari.',
+                style: const TextStyle(color: Colors.white70),
+              ),
+              const SizedBox(height: 16),
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
@@ -829,75 +1067,38 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 ),
                 child: Row(
                   children: [
-                    Icon(Icons.account_balance_wallet, color: const Color(0xFF10B981)),
+                    Icon(Icons.lightbulb_outline, color: const Color(0xFF10B981), size: 20),
                     const SizedBox(width: 8),
-                    Text(
-                      'Solde actuel: $currentTokens jetons',
-                      style: const TextStyle(
-                        color: Color(0xFF10B981),
-                        fontWeight: FontWeight.bold,
+                    Expanded(
+                      child: Text(
+                        'Regardez des publicités pour gagner des jetons gratuitement !',
+                        style: const TextStyle(
+                          color: Color(0xFF10B981),
+                          fontSize: 12,
+                        ),
                       ),
                     ),
                   ],
                 ),
               ),
-              
-              const SizedBox(height: 20),
-              
-              ListTile(
-                leading: const Icon(Icons.add_circle_outline, color: Color(0xFF10B981)),
-                title: const Text('Créer un pari', style: TextStyle(color: Colors.white)),
-                subtitle: const Text(
-                  'Créez un nouveau pari en utilisant vos jetons',
-                  style: TextStyle(color: Colors.white70),
-                ),
-                onTap: () {
-                  Navigator.pop(context);
-                  _navigateToCreateTokenBet();
-                },
-              ),
-              
-              ListTile(
-                leading: const Icon(Icons.search, color: Color(0xFF3B82F6)),
-                title: const Text('Rejoindre un pari', style: TextStyle(color: Colors.white)),
-                subtitle: const Text(
-                  'Participez à un pari existant avec vos jetons',
-                  style: TextStyle(color: Colors.white70),
-                ),
-                onTap: () {
-                  Navigator.pop(context);
-                  _navigateToJoinBet();
-                },
-              ),
-              
-              ListTile(
-                leading: const Icon(Icons.visibility, color: Colors.orange),
-                title: const Text('Gérer mes jetons', style: TextStyle(color: Colors.white)),
-                subtitle: const Text(
-                  'Voir l\'historique et gagner plus de jetons',
-                  style: TextStyle(color: Colors.white70),
-                ),
-                onTap: () {
-                  Navigator.pop(context);
-                  Navigator.pushNamed(context, '/tokens');
-                },
-              ),
-              
-              const SizedBox(height: 20),
             ],
           ),
-        );
-      },
-    );
-  }
-
-  // NOUVEAU: Navigation vers création de pari en jetons
-  void _navigateToCreateTokenBet() {
-    if (currentTokens < 10) { // Minimum requis par exemple
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Vous avez besoin d\'au moins 10 jetons pour créer un pari'),
-          backgroundColor: Colors.red,
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Fermer', style: TextStyle(color: Colors.grey)),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                Navigator.pop(context);
+                Navigator.pushNamed(context, '/tokens');
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF10B981),
+              ),
+              child: const Text('Gagner des jetons', style: TextStyle(color: Colors.white)),
+            ),
+          ],
         ),
       );
       return;
@@ -1338,136 +1539,140 @@ Widget _buildStatItem(String label, dynamic value, Color color) {
 
   // Widget Tuile d'historique avec suppression
   Widget _buildBetHistoryTileWithDelete(Map<String, dynamic> betHistory) {
-    final betId = betHistory['betId'] ?? '';
-    final betInfo = betHistory['betInfo'] ?? betHistory;
-    final status = betInfo['status'] ?? 'active';
-    final isCreator = betInfo['isCreator'] ?? false;
-    
-    return Dismissible(
-      key: Key(betId),
-      direction: DismissDirection.endToStart,
-      background: Container(
-        alignment: Alignment.centerRight,
-        padding: const EdgeInsets.only(right: 20),
-        margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        decoration: BoxDecoration(
-          color: Colors.red,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: const Icon(
-          Icons.delete_outline,
-          color: Colors.white,
-          size: 24,
+  final betId = betHistory['betId'] ?? '';
+  final betInfo = betHistory['betInfo'] ?? betHistory;
+  final status = betInfo['status'] ?? 'active';
+  final isCreator = betInfo['isCreator'] ?? false;
+  
+  return Dismissible(
+    key: Key(betId),
+    direction: DismissDirection.endToStart,
+    background: Container(
+      alignment: Alignment.centerRight,
+      padding: const EdgeInsets.only(right: 20),
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      decoration: BoxDecoration(
+        color: Colors.red,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: const Icon(
+        Icons.delete_outline,
+        color: Colors.white,
+        size: 24,
+      ),
+    ),
+    confirmDismiss: (direction) async {
+      return await _showDeleteConfirmationDialog(betInfo['nom'] ?? 'ce pari');
+    },
+    onDismissed: (direction) {
+      _removeFromHistory(betId, betInfo);
+    },
+    child: Container(
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      decoration: BoxDecoration(
+        color: const Color(0xFF111827),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: _getStatusColor(status),
+          width: 1,
         ),
       ),
-      confirmDismiss: (direction) async {
-        return await _showDeleteConfirmationDialog(betInfo['nom'] ?? 'ce pari');
-      },
-      onDismissed: (direction) {
-        _removeFromHistory(betId, betInfo);
-      },
-      child: Container(
-        margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        decoration: BoxDecoration(
-          color: const Color(0xFF111827),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: _getStatusColor(status),
-            width: 1,
-          ),
-        ),
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(12),
-            onTap: () {
-              // Navigation selon le statut
-              if (status == 'completed' || status == 'closed') {
-                Navigator.pushNamed(
-                  context, 
-                  '/bet_balance',
-                  arguments: {'betId': betId},
-                ).then((_) => _onReturnFromScreen());
-              } else {
-                Navigator.pushNamed(
-                  context,
-                  '/bet_summary',
-                  arguments: {'betId': betId},
-                ).then((_) => _onReturnFromScreen());
-              }
-            },
-            onLongPress: () {
-              _showBetOptionsDialog(betId, betInfo);
-            },
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Row(
-                children: [
-                  // Icône de statut
-                  Container(
-                    width: 48,
-                    height: 48,
-                    decoration: BoxDecoration(
-                      color: _getStatusColor(status).withOpacity(0.2),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Icon(
-                      _getStatusIcon(status),
-                      color: _getStatusColor(status),
-                      size: 24,
-                    ),
+          onTap: () {
+            // Navigation selon le statut
+            if (status == 'completed' || status == 'closed') {
+              Navigator.pushNamed(
+                context, 
+                '/bet_balance',
+                arguments: {'betId': betId},
+              ).then((_) => _onReturnFromScreen());
+            } else {
+              Navigator.pushNamed(
+                context,
+                '/bet_summary',
+                arguments: {'betId': betId},
+              ).then((_) => _onReturnFromScreen());
+            }
+          },
+          onLongPress: () {
+            _showBetOptionsDialog(betId, betInfo);
+          },
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              children: [
+                // Icône de statut
+                Container(
+                  width: 48,
+                  height: 48,
+                  decoration: BoxDecoration(
+                    color: _getStatusColor(status).withOpacity(0.2),
+                    borderRadius: BorderRadius.circular(8),
                   ),
-                  const SizedBox(width: 16),
-                  
-                  // Informations du pari
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // Titre du pari avec badge créateur
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                betInfo['nom'] ?? 'Pari sans nom',
-                                style: const TextStyle(
+                  child: Icon(
+                    _getStatusIcon(status),
+                    color: _getStatusColor(status),
+                    size: 24,
+                  ),
+                ),
+                const SizedBox(width: 12), // Réduction de l'espace
+                
+                // Informations du pari - SOLUTION: Utiliser Flexible au lieu d'Expanded
+                Flexible(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min, // Important pour éviter l'overflow vertical
+                    children: [
+                      // Titre du pari avec badge créateur - LIGNE 1
+                      Row(
+                        children: [
+                          Flexible( // ← CORRECTION: Flexible au lieu d'Expanded
+                            child: Text(
+                              betInfo['nom'] ?? 'Pari sans nom',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 16,
+                                fontWeight: FontWeight.w600,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          if (isCreator) ...[
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF10B981),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: const Text(
+                                'CRÉATEUR',
+                                style: TextStyle(
                                   color: Colors.white,
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w600,
+                                  fontSize: 9, // Réduction de la taille
+                                  fontWeight: FontWeight.bold,
                                 ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
                               ),
                             ),
-                            if (isCreator)
-                              Container(
-                                margin: const EdgeInsets.only(left: 8),
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF10B981),
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: const Text(
-                                  'CRÉATEUR',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ),
                           ],
-                        ),
-                        const SizedBox(height: 8),
-                        
-                        // Statut du pari
-                        Row(
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      
+                      // Statut du pari - LIGNE 2
+                      SingleChildScrollView( // ← CORRECTION: Rendre scrollable horizontalement si nécessaire
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
                           children: [
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                               decoration: BoxDecoration(
                                 color: _getStatusColor(status).withOpacity(0.2),
-                                borderRadius: BorderRadius.circular(12),
+                                borderRadius: BorderRadius.circular(10),
                                 border: Border.all(
                                   color: _getStatusColor(status),
                                   width: 1,
@@ -1479,84 +1684,109 @@ Widget _buildStatItem(String label, dynamic value, Color color) {
                                   Icon(
                                     _getStatusIcon(status),
                                     color: _getStatusColor(status),
-                                    size: 14,
+                                    size: 12,
                                   ),
                                   const SizedBox(width: 4),
                                   Text(
                                     _getStatusText(status),
                                     style: TextStyle(
                                       color: _getStatusColor(status),
-                                      fontSize: 12,
+                                      fontSize: 11,
                                       fontWeight: FontWeight.bold,
                                     ),
                                   ),
                                 ],
                               ),
                             ),
-                            const SizedBox(width: 12),
                             
                             // Code du pari
                             if (betInfo['joinCode'] != null) ...[
-                              Icon(
-                                Icons.code,
-                                size: 14,
-                                color: Colors.white54,
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                betInfo['joinCode'] ?? 'N/A',
-                                style: const TextStyle(
-                                  color: Colors.white54,
-                                  fontSize: 12,
-                                  fontFamily: 'monospace',
+                              const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withOpacity(0.1),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.code,
+                                      size: 12,
+                                      color: Colors.white54,
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      betInfo['joinCode'] ?? 'N/A',
+                                      style: const TextStyle(
+                                        color: Colors.white54,
+                                        fontSize: 11,
+                                        fontFamily: 'monospace',
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
                             ],
                           ],
                         ),
-                        const SizedBox(height: 4),
-                        
-                        // Thème
-                        Row(
+                      ),
+                      const SizedBox(height: 4),
+                      
+                      // Thème - LIGNE 3
+                      Container(
+                        constraints: const BoxConstraints(maxWidth: double.infinity), // ← CORRECTION
+                        child: Row(
                           children: [
                             Icon(
                               Icons.category_outlined,
-                              size: 14,
+                              size: 12,
                               color: Colors.white54,
                             ),
                             const SizedBox(width: 4),
-                            Text(
-                              betInfo['theme'] ?? 'Général',
-                              style: const TextStyle(
-                                color: Colors.white54,
-                                fontSize: 12,
+                            Flexible( // ← CORRECTION: Flexible pour le texte du thème
+                              child: Text(
+                                betInfo['theme'] ?? 'Général',
+                                style: const TextStyle(
+                                  color: Colors.white54,
+                                  fontSize: 11,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                               ),
                             ),
                           ],
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
-                  
-                  // Bouton menu (trois points)
-                  IconButton(
+                ),
+                
+                // Bouton menu (trois points) - FIXED WIDTH
+                SizedBox(
+                  width: 40, // ← CORRECTION: Largeur fixe pour éviter les problèmes
+                  child: IconButton(
                     onPressed: () {
                       _showBetOptionsDialog(betId, betInfo);
                     },
                     icon: const Icon(
                       Icons.more_vert,
                       color: Colors.white54,
+                      size: 20,
                     ),
                     tooltip: 'Plus d\'options',
+                    padding: EdgeInsets.zero, // ← CORRECTION: Supprimer le padding par défaut
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ),
       ),
-    );
-  }
+    ),
+  );
+}
 
   // Dialogue de confirmation de suppression
   Future<bool> _showDeleteConfirmationDialog(String betName) async {
@@ -1597,16 +1827,20 @@ Widget _buildStatItem(String label, dynamic value, Color color) {
   // Dialogue d'options pour le pari
   void _showBetOptionsDialog(String betId, Map<String, dynamic> betInfo) {
     final status = betInfo['status'] ?? 'active';
-    
+  
     showModalBottomSheet(
       context: context,
       backgroundColor: const Color(0xFF1F2937),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
+      isScrollControlled: true, // ✅ AJOUT: Permet un contrôle total de la hauteur
       builder: (context) {
         return Container(
-          padding: const EdgeInsets.all(20),
+          // ✅ AJOUT: Limiter la hauteur maximale pour éviter l'overflow
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.of(context).size.height * 0.8, // 80% de l'écran
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -1614,148 +1848,147 @@ Widget _buildStatItem(String label, dynamic value, Color color) {
               Container(
                 width: 40,
                 height: 4,
-                margin: const EdgeInsets.only(bottom: 20),
+                margin: const EdgeInsets.only(top: 12, bottom: 20),
                 decoration: BoxDecoration(
                   color: Colors.white24,
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
               
-              // Titre du pari
-              Text(
-                betInfo['nom'] ?? 'Pari',
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              
-              // Statut du pari
-              const SizedBox(height: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                decoration: BoxDecoration(
-                  color: _getStatusColor(status).withOpacity(0.2),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: _getStatusColor(status),
-                    width: 1,
-                  ),
-                ),
-                child: Text(
-                  _getStatusText(status),
-                  style: TextStyle(
-                    color: _getStatusColor(status),
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-              
-              const SizedBox(height: 20),
-              
-              // Option Voir le pari
-              ListTile(
-                leading: Icon(
-                  status == 'completed' || status == 'closed' 
-                      ? Icons.analytics 
-                      : Icons.visibility, 
-                  color: const Color(0xFF10B981)
-                ),
-                title: Text(
-                  status == 'completed' || status == 'closed'
-                      ? 'Voir les résultats'
-                      : 'Voir le pari',
-                  style: const TextStyle(color: Colors.white),
-                ),
-                onTap: () {
-                  Navigator.pop(context);
-                  if (status == 'completed' || status == 'closed') {
-                    Navigator.pushNamed(
-                      context, 
-                      '/bet_balance',
-                      arguments: {'betId': betId},
-                    ).then((_) => _onReturnFromScreen());
-                  } else {
-                    Navigator.pushNamed( 
-                      context,
-                      '/bet_summary',
-                      arguments: {'betId': betId},
-                    ).then((_) => _onReturnFromScreen());
-                  }
-                },
-              ),
-              
-              // Option Copier le code
-              if (betInfo['joinCode'] != null && status == 'active')
-                ListTile(
-                  leading: const Icon(Icons.copy, color: Color(0xFF3B82F6)),
-                  title: const Text(
-                    'Copier le code',
-                    style: TextStyle(color: Colors.white),
-                  ),
-                  subtitle: Text(
-                    'Code: ${betInfo['joinCode']}',
-                    style: const TextStyle(color: Colors.white54),
-                  ),
-                  onTap: () {
-                    Clipboard.setData(ClipboardData(text: betInfo['joinCode']));
-                    Navigator.pop(context);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Code copié !'),
-                        backgroundColor: Color(0xFF10B981),
-                        duration: Duration(seconds: 2),
+              // ✅ CORRECTION: Contenu scrollable
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      // Titre du pari avec gestion d'overflow
+                      Text(
+                        betInfo['nom'] ?? 'Pari',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                        ),
+                        maxLines: 2, // ✅ AJOUT: Limiter les lignes
+                        overflow: TextOverflow.ellipsis, // ✅ AJOUT: Gérer l'overflow
+                        textAlign: TextAlign.center,
                       ),
-                    );
-                  },
-                ),
-              
-              // Option Partager (si actif)
-              if (status == 'active')
-                ListTile(
-                  leading: const Icon(Icons.share, color: Color(0xFF00FFAA)),
-                  title: const Text(
-                    'Partager le pari',
-                    style: TextStyle(color: Colors.white),
-                  ),
-                  onTap: () {
-                    Navigator.pop(context);
-                    final code = betInfo['joinCode'] ?? '';
-                    final message = 'Rejoins mon pari "${betInfo['nom']}" sur TiPari !\n\nCode: $code';
-                    Clipboard.setData(ClipboardData(text: message));
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Message de partage copié !'),
-                        backgroundColor: Color(0xFF10B981),
-                        duration: Duration(seconds: 2),
+                      
+                      // Statut du pari
+                      const SizedBox(height: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: _getStatusColor(status).withOpacity(0.2),
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(
+                            color: _getStatusColor(status),
+                            width: 1,
+                          ),
+                        ),
+                        child: Text(
+                          _getStatusText(status),
+                          style: TextStyle(
+                            color: _getStatusColor(status),
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
                       ),
-                    );
-                  },
+                      
+                      const SizedBox(height: 20),
+                      
+                      // ✅ CORRECTION: Options avec gestion d'overflow pour les textes
+                      // Option Voir le pari
+                      _buildOptionTile(
+                        icon: status == 'completed' || status == 'closed' 
+                            ? Icons.analytics 
+                            : Icons.visibility,
+                        iconColor: const Color(0xFF10B981),
+                        title: status == 'completed' || status == 'closed'
+                            ? 'Voir les résultats'
+                            : 'Voir le pari',
+                        onTap: () {
+                          Navigator.pop(context);
+                          if (status == 'completed' || status == 'closed') {
+                            Navigator.pushNamed(
+                              context, 
+                              '/bet_balance',
+                              arguments: {'betId': betId},
+                            ).then((_) => _onReturnFromScreen());
+                          } else {
+                            Navigator.pushNamed( 
+                              context,
+                              '/bet_summary',
+                              arguments: {'betId': betId},
+                            ).then((_) => _onReturnFromScreen());
+                          }
+                        },
+                      ),
+                      
+                      // Option Copier le code
+                      if (betInfo['joinCode'] != null && status == 'active')
+                        _buildOptionTile(
+                          icon: Icons.copy,
+                          iconColor: const Color(0xFF3B82F6),
+                          title: 'Copier le code',
+                          subtitle: 'Code: ${betInfo['joinCode']}',
+                          onTap: () {
+                            Clipboard.setData(ClipboardData(text: betInfo['joinCode']));
+                            Navigator.pop(context);
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Code copié !'),
+                                backgroundColor: Color(0xFF10B981),
+                                duration: Duration(seconds: 2),
+                              ),
+                            );
+                          },
+                        ),
+                      
+                      // Option Partager (si actif)
+                      if (status == 'active')
+                        _buildOptionTile(
+                          icon: Icons.share,
+                          iconColor: const Color(0xFF00FFAA),
+                          title: 'Partager le pari',
+                          onTap: () {
+                            Navigator.pop(context);
+                            final code = betInfo['joinCode'] ?? '';
+                            final message = 'Rejoins mon pari "${betInfo['nom']}" sur TiPari !\n\nCode: $code';
+                            Clipboard.setData(ClipboardData(text: message));
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Message de partage copié !'),
+                                backgroundColor: Color(0xFF10B981),
+                                duration: Duration(seconds: 2),
+                              ),
+                            );
+                          },
+                        ),
+                      
+                      // Option Retirer de l'historique
+                      _buildOptionTile(
+                        icon: Icons.delete_outline,
+                        iconColor: Colors.red,
+                        title: 'Retirer de l\'historique',
+                        subtitle: 'Retire uniquement de votre historique personnel',
+                        onTap: () async {
+                          Navigator.pop(context);
+                          final confirm = await _showDeleteConfirmationDialog(betInfo['nom'] ?? 'ce pari');
+                          if (confirm) {
+                            _removeFromHistory(betId, betInfo);
+                          }
+                        },
+                      ),
+                      
+                      // ✅ AJOUT: Espacement final pour éviter que le contenu touche le bas
+                      SizedBox(height: MediaQuery.of(context).viewInsets.bottom + 20),
+                    ],
+                  ),
                 ),
-              
-              // Option Retirer de l'historique
-              ListTile(
-                leading: const Icon(Icons.delete_outline, color: Colors.red),
-                title: const Text(
-                  'Retirer de l\'historique',
-                  style: TextStyle(color: Colors.white),
-                ),
-                subtitle: const Text(
-                  'Retire uniquement de votre historique personnel',
-                  style: TextStyle(color: Colors.white54, fontSize: 12),
-                ),
-                onTap: () async {
-                  Navigator.pop(context);
-                  final confirm = await _showDeleteConfirmationDialog(betInfo['nom'] ?? 'ce pari');
-                  if (confirm) {
-                    _removeFromHistory(betId, betInfo);
-                  }
-                },
               ),
-              
-              const SizedBox(height: 10),
             ],
           ),
         );
@@ -1763,6 +1996,69 @@ Widget _buildStatItem(String label, dynamic value, Color color) {
     );
   }
 
+  // ✅ NOUVELLE MÉTHODE: Widget helper pour les options avec gestion d'overflow
+  Widget _buildOptionTile({
+    required IconData icon,
+    required Color iconColor,
+    required String title,
+    String? subtitle,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: iconColor.withOpacity(0.2),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Icon(icon, color: iconColor, size: 20),
+            ),
+            const SizedBox(width: 16),
+            Expanded( // ✅ CORRECTION: Wrap le contenu texte dans Expanded
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w500,
+                    ),
+                    maxLines: 2, // ✅ AJOUT: Limiter les lignes
+                    overflow: TextOverflow.ellipsis, // ✅ AJOUT: Gérer l'overflow
+                  ),
+                  if (subtitle != null) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      subtitle,
+                      style: const TextStyle(
+                        color: Colors.white54,
+                        fontSize: 12,
+                      ),
+                      maxLines: 2, // ✅ AJOUT: Limiter les lignes
+                      overflow: TextOverflow.ellipsis, // ✅ AJOUT: Gérer l'overflow
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const Icon(
+              Icons.arrow_forward_ios,
+              color: Colors.white38,
+              size: 16,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
   // Méthode pour retirer le pari de l'historique
   Future<void> _removeFromHistory(String betId, Map<String, dynamic> betInfo) async {
     try {

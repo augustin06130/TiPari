@@ -82,11 +82,16 @@ Future<bool> deductTokens(int amount, String reason) async {
       return false;
     }
 
+    if (amount <= 0) {
+      print('❌ Montant invalide: $amount');
+      return false;
+    }
+
     print('💸 Tentative de déduction de $amount jetons pour: $reason');
 
     final userRef = _firestore.collection('users').doc(currentUser!.uid);
-    final timestamp = Timestamp.fromDate(DateTime.now());
 
+    // UTILISER TRANSACTION FIRESTORE pour éviter les conflits de concurrence
     return await _firestore.runTransaction<bool>((transaction) async {
       final userDoc = await transaction.get(userRef);
       
@@ -96,7 +101,7 @@ Future<bool> deductTokens(int amount, String reason) async {
       }
 
       final data = userDoc.data() as Map<String, dynamic>;
-      final currentTokens = data['tokens'] ?? 0;
+      final currentTokens = (data['tokens'] as num?)?.toInt() ?? 0;
       
       if (currentTokens < amount) {
         print('❌ Solde insuffisant: $currentTokens < $amount');
@@ -104,6 +109,8 @@ Future<bool> deductTokens(int amount, String reason) async {
       }
 
       final newBalance = currentTokens - amount;
+      final now = DateTime.now();
+      final timestamp = Timestamp.fromDate(now);
 
       // Historique de la transaction
       final tokenHistory = List<Map<String, dynamic>>.from(
@@ -113,20 +120,27 @@ Future<bool> deductTokens(int amount, String reason) async {
       tokenHistory.add({
         'amount': -amount,
         'reason': reason,
-        'timestamp': timestamp, // Utiliser timestamp au lieu de FieldValue.serverTimestamp()
+        'timestamp': timestamp,
         'balanceAfter': newBalance,
         'type': 'debit',
+        'transactionId': '${currentUser!.uid}_${now.millisecondsSinceEpoch}', // ID unique
       });
 
-      // Garder seulement les 50 dernières transactions
-      if (tokenHistory.length > 50) {
-        tokenHistory.removeRange(0, tokenHistory.length - 50);
+      // Garder seulement les 100 dernières transactions
+      if (tokenHistory.length > 100) {
+        tokenHistory.removeRange(0, tokenHistory.length - 100);
       }
 
+      // MISE À JOUR ATOMIQUE
       transaction.update(userRef, {
         'tokens': newBalance,
         'tokenHistory': tokenHistory,
-        'lastTokenUpdate': timestamp, // Utiliser timestamp au lieu de FieldValue.serverTimestamp()
+        'lastTokenUpdate': timestamp,
+        'lastDeduction': {
+          'amount': amount,
+          'reason': reason,
+          'timestamp': timestamp,
+        },
       });
 
       print('✅ Jetons déduits avec succès: -$amount ($reason) - Nouveau solde: $newBalance');
@@ -138,7 +152,6 @@ Future<bool> deductTokens(int amount, String reason) async {
     return false;
   }
 }
-
   // Vérifier si l'utilisateur peut regarder une pub
   Future<bool> canWatchAd() async {
     try {
@@ -288,18 +301,21 @@ Future<bool> deductTokens(int amount, String reason) async {
     }
   }
 
-  // Également corriger addTokens pour éviter le même problème
-  Future<bool> addTokens(int amount, String reason) async {
+ Future<bool> addTokens(int amount, String reason) async {
   try {
     if (currentUser == null) {
       print('❌ Aucun utilisateur connecté');
       return false;
     }
 
+    if (amount <= 0) {
+      print('❌ Montant invalide: $amount');
+      return false;
+    }
+
     print('🎯 Tentative d\'ajout de $amount jetons pour: $reason');
 
     final userRef = _firestore.collection('users').doc(currentUser!.uid);
-    final timestamp = Timestamp.fromDate(DateTime.now());
 
     return await _firestore.runTransaction<bool>((transaction) async {
       final userDoc = await transaction.get(userRef);
@@ -309,7 +325,7 @@ Future<bool> deductTokens(int amount, String reason) async {
       
       if (userDoc.exists) {
         final userData = userDoc.data() as Map<String, dynamic>;
-        currentTokens = userData['tokens'] ?? 0;
+        currentTokens = (userData['tokens'] as num?)?.toInt() ?? 0;
         tokenHistory = List<Map<String, dynamic>>.from(
           userData['tokenHistory'] ?? []
         );
@@ -320,6 +336,9 @@ Future<bool> deductTokens(int amount, String reason) async {
       }
 
       final newBalance = currentTokens + amount;
+      final now = DateTime.now();
+      final timestamp = Timestamp.fromDate(now);
+      
       print('💰 Nouveau solde calculé: $newBalance');
 
       // Ajouter la transaction à l'historique
@@ -329,11 +348,12 @@ Future<bool> deductTokens(int amount, String reason) async {
         'timestamp': timestamp,
         'balanceAfter': newBalance,
         'type': 'credit',
+        'transactionId': '${currentUser!.uid}_${now.millisecondsSinceEpoch}',
       });
 
-      // Garder seulement les 50 dernières transactions
-      if (tokenHistory.length > 50) {
-        tokenHistory.removeRange(0, tokenHistory.length - 50);
+      // Garder seulement les 100 dernières transactions
+      if (tokenHistory.length > 100) {
+        tokenHistory.removeRange(0, tokenHistory.length - 100);
       }
 
       // Préparer les données à sauvegarder
@@ -341,6 +361,11 @@ Future<bool> deductTokens(int amount, String reason) async {
         'tokens': newBalance,
         'tokenHistory': tokenHistory,
         'lastTokenUpdate': timestamp,
+        'lastAddition': {
+          'amount': amount,
+          'reason': reason,
+          'timestamp': timestamp,
+        },
       };
 
       // Si le document n'existe pas, ajouter les champs d'initialisation
@@ -371,7 +396,6 @@ Future<bool> deductTokens(int amount, String reason) async {
     return false;
   }
 }
-
   // Bonus de connexion quotidienne
   Future<bool> claimDailyLoginBonus() async {
     try {
@@ -504,5 +528,288 @@ Future<bool> deductTokens(int amount, String reason) async {
         .doc(currentUser!.uid)
         .snapshots()
         .map((doc) => doc.data()?['tokens'] ?? 0);
+  }
+
+  // ✅ NOUVELLE FONCTION À AJOUTER DANS TokenService
+  // Rembourser des jetons à n'importe quel utilisateur (pas seulement l'utilisateur actuel)
+  Future<bool> refundTokensToUser(String userId, int amount, String reason) async {
+    try {
+      if (currentUser == null) {
+        print('❌ Aucun utilisateur connecté pour effectuer le remboursement');
+        return false;
+      }
+
+      print('💰 Tentative de remboursement de $amount jetons à $userId pour: $reason');
+
+      // Si c'est l'utilisateur actuel, utiliser la méthode normale
+      if (userId == currentUser!.uid) {
+        print('🔄 Remboursement pour l\'utilisateur actuel, utilisation d\'addTokens');
+        return await addTokens(amount, reason);
+      }
+
+      // Pour les autres utilisateurs, ajouter directement à leur document
+      final userRef = _firestore.collection('users').doc(userId);
+      final timestamp = Timestamp.fromDate(DateTime.now());
+      
+      return await _firestore.runTransaction<bool>((transaction) async {
+        final userDoc = await transaction.get(userRef);
+        
+        if (!userDoc.exists) {
+          print('⚠️ Document utilisateur $userId n\'existe pas, création avec remboursement...');
+          
+          // Créer le document utilisateur avec le remboursement comme premier crédit
+          final initialData = {
+            'tokens': amount,
+            'tokenHistory': [
+              {
+                'amount': amount,
+                'reason': reason,
+                'timestamp': timestamp,
+                'balanceAfter': amount,
+                'type': 'refund',
+                'refundedBy': currentUser!.uid,
+              }
+            ],
+            'lastAdWatch': timestamp,
+            'adsWatchedToday': 0,
+            'lastLoginDate': timestamp,
+            'createdAt': timestamp,
+            'lastTokenUpdate': timestamp,
+            'name': 'Utilisateur', // Nom par défaut
+            'email': '',
+          };
+          
+          transaction.set(userRef, initialData);
+          print('✅ Document créé avec remboursement: $amount jetons pour $userId');
+          return true;
+        } else {
+          // Document existe - ajouter le remboursement
+          final data = userDoc.data() as Map<String, dynamic>;
+          final currentTokens = data['tokens'] ?? 0;
+          final newBalance = currentTokens + amount;
+          
+          final tokenHistory = List<Map<String, dynamic>>.from(
+            data['tokenHistory'] ?? []
+          );
+          
+          // Ajouter la transaction de remboursement
+          tokenHistory.add({
+            'amount': amount,
+            'reason': reason,
+            'timestamp': timestamp,
+            'balanceAfter': newBalance,
+            'type': 'refund',
+            'refundedBy': currentUser!.uid,
+          });
+          
+          // Garder seulement les 50 dernières transactions
+          if (tokenHistory.length > 50) {
+            tokenHistory.removeRange(0, tokenHistory.length - 50);
+          }
+          
+          transaction.update(userRef, {
+            'tokens': newBalance,
+            'tokenHistory': tokenHistory,
+            'lastTokenUpdate': timestamp,
+          });
+          
+          print('✅ Remboursement effectué: +$amount jetons à $userId (${currentTokens} → $newBalance)');
+          return true;
+        }
+      });
+      
+    } catch (e) {
+      print('❌ Erreur lors du remboursement pour $userId: $e');
+      print('❌ Stack trace: ${StackTrace.current}');
+      return false;
+    }
+  }
+
+  // ✅ FONCTION BONUS : Rembourser plusieurs utilisateurs en une seule fois
+  Future<Map<String, bool>> refundTokensToMultipleUsers(
+    Map<String, int> userAmounts, 
+    String reason
+  ) async {
+    final results = <String, bool>{};
+    
+    print('💰 Remboursement en lot pour ${userAmounts.length} utilisateurs');
+    
+    for (final entry in userAmounts.entries) {
+      final userId = entry.key;
+      final amount = entry.value;
+      
+      if (amount > 0) {
+        try {
+          final success = await refundTokensToUser(userId, amount, reason);
+          results[userId] = success;
+          
+          if (success) {
+            print('✅ Remboursement réussi: $amount jetons à $userId');
+          } else {
+            print('❌ Échec remboursement: $amount jetons à $userId');
+          }
+          
+          // Petite pause pour éviter de surcharger Firestore
+          await Future.delayed(const Duration(milliseconds: 100));
+        } catch (e) {
+          print('❌ Erreur remboursement $userId: $e');
+          results[userId] = false;
+        }
+      } else {
+        results[userId] = true; // Pas besoin de rembourser 0 jeton
+      }
+    }
+    
+    final successCount = results.values.where((success) => success).length;
+    print('📊 Remboursement terminé: $successCount/${userAmounts.length} réussis');
+    
+    return results;
+  }
+
+  // ✅ FONCTION BONUS : Vérifier le solde d'un autre utilisateur
+  Future<int> getUserTokenBalanceById(String userId) async {
+    try {
+      if (userId.isEmpty) return 0;
+      
+      final userDoc = await _firestore
+          .collection('users')
+          .doc(userId)
+          .get();
+
+      if (!userDoc.exists) {
+        print('⚠️ Utilisateur $userId n\'existe pas');
+        return 0;
+      }
+
+      final tokens = userDoc.data()?['tokens'] ?? 0;
+      print('💰 Solde de $userId: $tokens jetons');
+      return tokens;
+    } catch (e) {
+      print('❌ Erreur lors de la récupération du solde pour $userId: $e');
+      return 0;
+    }
+  }
+
+  // ✅ FONCTION BONUS : Obtenir les statistiques de remboursement
+  Future<Map<String, dynamic>> getRefundStats() async {
+    try {
+      if (currentUser == null) return {};
+
+      final userDoc = await _firestore
+          .collection('users')
+          .doc(currentUser!.uid)
+          .get();
+
+      if (!userDoc.exists) return {};
+
+      final tokenHistory = List<Map<String, dynamic>>.from(
+        userDoc.data()?['tokenHistory'] ?? []
+      );
+
+      // Calculer les statistiques de remboursement
+      int totalRefunds = 0;
+      int refundCount = 0;
+      int totalRefundsGiven = 0;
+      int refundsGivenCount = 0;
+
+      for (final transaction in tokenHistory) {
+        if (transaction['type'] == 'refund') {
+          final amount = transaction['amount'] ?? 0;
+          if (amount > 0) {
+            totalRefunds += amount as int;
+            refundCount++;
+          }
+        }
+        
+        // Compter les remboursements donnés par cet utilisateur
+        if (transaction['refundedBy'] == currentUser!.uid && 
+            transaction['type'] == 'refund') {
+          final amount = transaction['amount'] ?? 0;
+          if (amount > 0) {
+            totalRefundsGiven += amount as int;
+            refundsGivenCount++;
+          }
+        }
+      }
+
+      return {
+        'totalRefundsReceived': totalRefunds,
+        'refundCountReceived': refundCount,
+        'totalRefundsGiven': totalRefundsGiven,
+        'refundCountGiven': refundsGivenCount,
+      };
+    } catch (e) {
+      print('❌ Erreur lors du calcul des stats de remboursement: $e');
+      return {};
+    }
+  }
+
+  Future<Map<String, dynamic>> verifyAndFixTokenBalance() async {
+    try {
+      if (currentUser == null) {
+        return {'success': false, 'error': 'Utilisateur non connecté'};
+      }
+
+      final userRef = _firestore.collection('users').doc(currentUser!.uid);
+      
+      return await _firestore.runTransaction<Map<String, dynamic>>((transaction) async {
+        final userDoc = await transaction.get(userRef);
+        
+        if (!userDoc.exists) {
+          return {'success': false, 'error': 'Document utilisateur inexistant'};
+        }
+
+        final data = userDoc.data() as Map<String, dynamic>;
+        final currentBalance = (data['tokens'] as num?)?.toInt() ?? 0;
+        final tokenHistory = List<Map<String, dynamic>>.from(data['tokenHistory'] ?? []);
+        
+        // Recalculer le solde depuis l'historique
+        int calculatedBalance = DEFAULT_TOKENS; // Jetons de départ
+        
+        for (var transaction in tokenHistory) {
+          final amount = (transaction['amount'] as num?)?.toInt() ?? 0;
+          final type = transaction['type']?.toString() ?? '';
+          
+          // Ne pas compter les jetons de bienvenue deux fois
+          if (transaction['reason']?.toString().contains('Jetons de bienvenue') == true) {
+            continue;
+          }
+          
+          calculatedBalance += amount; // amount est déjà négatif pour les débits
+        }
+        
+        // Si il y a une incohérence, corriger
+        if (currentBalance != calculatedBalance) {
+          print('⚠️ Incohérence détectée: $currentBalance vs $calculatedBalance calculé');
+          
+          transaction.update(userRef, {
+            'tokens': calculatedBalance,
+            'lastTokenUpdate': FieldValue.serverTimestamp(),
+            'balanceFixed': {
+              'oldBalance': currentBalance,
+              'newBalance': calculatedBalance,
+              'fixedAt': FieldValue.serverTimestamp(),
+            },
+          });
+          
+          return {
+            'success': true,
+            'fixed': true,
+            'oldBalance': currentBalance,
+            'newBalance': calculatedBalance,
+          };
+        }
+        
+        return {
+          'success': true,
+          'fixed': false,
+          'balance': currentBalance,
+        };
+      });
+      
+    } catch (e) {
+      print('❌ Erreur vérification solde: $e');
+      return {'success': false, 'error': e.toString()};
+    }
   }
 }

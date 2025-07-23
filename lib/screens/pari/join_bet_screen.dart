@@ -3,6 +3,7 @@ import 'package:qr_code_scanner_plus/qr_code_scanner_plus.dart';
 import 'package:permission_handler/permission_handler.dart';
 import '../../services/bet_service.dart';
 import '../../services/auth_service.dart';
+import '../../services/token_service.dart';
 
 class JoinBetScreen extends StatefulWidget {
   const JoinBetScreen({super.key});
@@ -14,18 +15,49 @@ class JoinBetScreen extends StatefulWidget {
 class _JoinBetScreenState extends State<JoinBetScreen> {
   final BetService _betService = BetService();
   final AuthService _authService = AuthService();
+  final TokenService _tokenService = TokenService();
   final TextEditingController _codeController = TextEditingController();
   
   bool isLoading = false;
   bool isScanning = false;
+  bool showTokenSelection = false;
   QRViewController? qrController;
   final GlobalKey qrKey = GlobalKey(debugLabel: 'QR');
+
+  // Variables pour les jetons
+  int _tokenAmount = 10; // Montant par défaut
+  int _currentTokenBalance = 0;
+  bool _isLoadingTokens = true;
+  Map<String, dynamic>? _betToJoin; // Stocke les infos du pari à rejoindre
+  String? _betIdToJoin; // Stocke l'ID du pari à rejoindre
+
+  @override
+  void initState() {
+    super.initState();
+    _loadTokenBalance();
+  }
 
   @override
   void dispose() {
     qrController?.dispose();
     _codeController.dispose();
     super.dispose();
+  }
+
+  // Charger le solde de jetons
+  Future<void> _loadTokenBalance() async {
+    try {
+      final balance = await _tokenService.getUserTokenBalance();
+      setState(() {
+        _currentTokenBalance = balance;
+        _isLoadingTokens = false;
+      });
+    } catch (e) {
+      setState(() {
+        _isLoadingTokens = false;
+      });
+      print('Erreur lors du chargement du solde: $e');
+    }
   }
 
   Future<void> _requestCameraPermission() async {
@@ -41,7 +73,6 @@ class _JoinBetScreenState extends State<JoinBetScreen> {
       print('QR Code scanné: $qrData'); // Debug
       
       // Format attendu: "TiPari-{betId}-{code}" ou juste "{betId}"
-      // if (qrData.startsWith('TiPari-')) {
       if (qrData.startsWith('https://tipari-e0742.web.app/#/bet_summary/')) {
         final parts = qrData.split('-');
         if (parts.length >= 2) {
@@ -87,82 +118,166 @@ class _JoinBetScreenState extends State<JoinBetScreen> {
     }
   }
 
-  Future<void> _joinBetWithCode(String input) async {
-    if (input.trim().isEmpty) {
-      _showSnackBar('Veuillez saisir un code', isError: true);
+  // NOUVELLE MÉTHODE: Validation et préparation avant rejoindre
+  Future<void> _prepareBetJoin(String input) async {
+  if (input.trim().isEmpty) {
+    _showSnackBar('Veuillez saisir un code', isError: true);
+    return;
+  }
+
+  setState(() {
+    isLoading = true;
+  });
+
+  try {
+    // Déterminer le betId à partir de l'input
+    String? betId = await _findBetId(input);
+    
+    if (betId == null) {
+      _showSnackBar('Code invalide. Le pari n\'existe pas.', isError: true);
       return;
     }
 
+    print('BetId trouvé: $betId');
+
+    // Vérifier que le pari existe et récupérer ses informations
+    final bet = await _betService.getBetById(betId);
+    final data = bet.data() as Map<String, dynamic>;
+    
+    print('Données du pari: ${data['nom']}');
+    
+    // Vérifier que l'utilisateur n'est pas le créateur
+    final currentUserId = _authService.currentUser?.uid ?? '';
+    if (data['creatorUid'] == currentUserId) {
+      _showSnackBar('Vous ne pouvez pas rejoindre votre propre pari', isError: true);
+      return;
+    }
+
+    // Vérifier que l'utilisateur ne participe pas déjà
+    final participants = List<String>.from(data['participants'] ?? []);
+    if (participants.contains(currentUserId)) {
+      _showSnackBar('Vous participez déjà à ce pari', isError: true);
+      return;
+    }
+
+    // Récupérer les informations sur les jetons du pari
+    final tokenInfo = await _betService.getBetTokenInfo(betId);
+    final suggestedAmount = tokenInfo['suggestedAmount'] ?? 10;
+    
+    // Vérifier si l'utilisateur a des jetons
+    if (_currentTokenBalance == 0) {
+      _showSnackBar('Vous n\'avez aucun jeton disponible. Gagnez des jetons pour rejoindre ce pari.', isError: true);
+      return;
+    }
+    
+    // Afficher un avertissement si le solde est insuffisant pour la mise suggérée
+    if (_currentTokenBalance < suggestedAmount) {
+      _showSnackBar('Solde insuffisant pour la mise suggérée ($suggestedAmount jetons). Vous pouvez miser jusqu\'à $_currentTokenBalance jetons.', isError: false);
+    }
+
+    // Stocker les infos du pari et passer à la sélection de jetons
     setState(() {
-      isLoading = true;
+      _betToJoin = data;
+      _betIdToJoin = betId;
+      showTokenSelection = true;
+      
+      // Définir un montant par défaut basé sur le pari et le solde disponible
+      _tokenAmount = suggestedAmount.clamp(1, _currentTokenBalance);
     });
 
-    try {
-      // Déterminer le betId à partir de l'input
-      String? betId = await _findBetId(input);
-      
-      if (betId == null) {
-        _showSnackBar('Code invalide. Le pari n\'existe pas.', isError: true);
-        return;
-      }
-
-      print('BetId trouvé: $betId'); // Debug
-
-      // Vérifier que le pari existe
-      final bet = await _betService.getBetById(betId);
-      final data = bet.data() as Map<String, dynamic>;
-      
-      print('Données du pari: ${data['nom']}'); // Debug
-      
-      // Vérifier que l'utilisateur n'est pas le créateur
-      final currentUserId = _authService.currentUser?.uid ?? '';
-      if (data['creatorUid'] == currentUserId) {
-        _showSnackBar('Vous ne pouvez pas rejoindre votre propre pari', isError: true);
-        return;
-      }
-
-      // Vérifier que l'utilisateur ne participe pas déjà
-      final participants = List<String>.from(data['participants'] ?? []);
-      if (participants.contains(currentUserId)) {
-        _showSnackBar('Vous participez déjà à ce pari', isError: true);
-        return;
-      }
-
-      // Rejoindre le pari
-      await _betService.joinBet(betId);
-
-      _showSnackBar('Pari rejoint avec succès !');
-
-      // Navigation vers l'écran de résumé du pari
-      if (mounted) {
-        Navigator.pushReplacementNamed(
-          context,
-          '/bet_summary',
-          arguments: {'betId': betId},
-        );
-      }
-
-    } catch (e) {
-      print('Erreur complète: $e'); // Debug
-      String errorMessage = 'Erreur lors de la participation au pari';
-      
-      if (e.toString().contains('Pari non trouvé')) {
-        errorMessage = 'Code invalide. Le pari n\'existe pas.';
-      } else if (e.toString().contains('participez déjà')) {
-        errorMessage = 'Vous participez déjà à ce pari';
-      } else if (e.toString().contains('propre pari')) {
-        errorMessage = 'Vous ne pouvez pas rejoindre votre propre pari';
-      }
-      
-      _showSnackBar(errorMessage, isError: true);
-    } finally {
-      if (mounted) {
-        setState(() {
-          isLoading = false;
-        });
-      }
+  } catch (e) {
+    print('Erreur complète: $e');
+    String errorMessage = 'Erreur lors de la recherche du pari';
+    
+    if (e.toString().contains('Pari non trouvé')) {
+      errorMessage = 'Code invalide. Le pari n\'existe pas.';
+    } else if (e.toString().contains('participez déjà')) {
+      errorMessage = 'Vous participez déjà à ce pari';
+    } else if (e.toString().contains('propre pari')) {
+      errorMessage = 'Vous ne pouvez pas rejoindre votre propre pari';
+    }
+    
+    _showSnackBar(errorMessage, isError: true);
+  } finally {
+    if (mounted) {
+      setState(() {
+        isLoading = false;
+      });
     }
   }
+}
+  // NOUVELLE MÉTHODE: Rejoindre le pari avec les jetons sélectionnés
+  Future<void> _joinBetWithSelectedTokens() async {
+  if (_betIdToJoin == null || _betToJoin == null) return;
+
+  // Vérifications strictes avant de rejoindre
+  if (_currentTokenBalance == 0) {
+    _showSnackBar('Vous n\'avez aucun jeton disponible. Gagnez des jetons pour rejoindre ce pari.', isError: true);
+    return;
+  }
+
+  if (_tokenAmount <= 0) {
+    _showSnackBar('Le montant de la mise doit être supérieur à 0', isError: true);
+    return;
+  }
+
+  if (_tokenAmount > _currentTokenBalance) {
+    _showSnackBar('Solde de jetons insuffisant. Vous avez $_currentTokenBalance jetons, $_tokenAmount requis.', isError: true);
+    return;
+  }
+
+  setState(() {
+    isLoading = true;
+  });
+
+  try {
+    // Vérifier une dernière fois le solde avant déduction
+    final currentBalance = await _tokenService.getUserTokenBalance();
+    if (currentBalance < _tokenAmount) {
+      throw Exception('Solde de jetons insuffisant. Solde actuel: $currentBalance jetons.');
+    }
+
+    // UTILISER LA NOUVELLE MÉTHODE CORRIGÉE du BetService
+    await _betService.joinBetWithTokens(_betIdToJoin!, _tokenAmount);
+
+    _showSnackBar('Pari rejoint avec $_tokenAmount jetons !');
+
+    // Navigation vers l'écran de résumé du pari
+    if (mounted) {
+      Navigator.pushReplacementNamed(
+        context,
+        '/bet_summary',
+        arguments: {'betId': _betIdToJoin},
+      );
+    }
+
+  } catch (e) {
+    print('❌ Erreur complète: $e');
+    
+    String errorMessage = 'Erreur lors de la participation au pari';
+    
+    if (e.toString().contains('Solde de jetons insuffisant')) {
+      errorMessage = 'Solde de jetons insuffisant pour cette mise';
+    } else if (e.toString().contains('participez déjà')) {
+      errorMessage = 'Vous participez déjà à ce pari';
+    } else if (e.toString().contains('propre pari')) {
+      errorMessage = 'Vous ne pouvez pas rejoindre votre propre pari';
+    } else if (e.toString().contains('Firebase')) {
+      errorMessage = 'Erreur de connexion. Vérifiez votre internet.';
+    }
+    
+    _showSnackBar(errorMessage, isError: true);
+    
+    // Recharger le solde après une erreur
+    _loadTokenBalance();
+  } finally {
+    if (mounted) {
+      setState(() {
+        isLoading = false;
+      });
+    }
+  }
+}
 
   void _onQRViewCreated(QRViewController controller) {
     setState(() {
@@ -181,7 +296,7 @@ class _JoinBetScreenState extends State<JoinBetScreen> {
         // Parser le QR code pour extraire l'ID du pari
         String? betId = _parseBetIdFromQrCode(scanData.code!);
         if (betId != null) {
-          _joinBetWithCode(betId);
+          _prepareBetJoin(betId); // MODIFIÉ: Utiliser la nouvelle méthode
         } else {
           _showSnackBar('QR Code invalide', isError: true);
         }
@@ -223,7 +338,7 @@ class _JoinBetScreenState extends State<JoinBetScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF111827), // gray-900
+      backgroundColor: const Color(0xFF111827),
       body: SafeArea(
         child: Column(
           children: [
@@ -234,7 +349,17 @@ class _JoinBetScreenState extends State<JoinBetScreen> {
                 children: [
                   IconButton(
                     icon: const Icon(Icons.arrow_back, color: Colors.white),
-                    onPressed: () => Navigator.pop(context),
+                    onPressed: () {
+                      if (showTokenSelection) {
+                        setState(() {
+                          showTokenSelection = false;
+                          _betToJoin = null;
+                          _betIdToJoin = null;
+                        });
+                      } else {
+                        Navigator.pop(context);
+                      }
+                    },
                   ),
                   Expanded(
                     child: Center(
@@ -254,7 +379,7 @@ class _JoinBetScreenState extends State<JoinBetScreen> {
                               style: TextStyle(
                                 fontSize: 24,
                                 fontWeight: FontWeight.bold,
-                                color: Color(0xFF10B981), // green-500
+                                color: Color(0xFF10B981),
                               ),
                             ),
                           ],
@@ -262,12 +387,12 @@ class _JoinBetScreenState extends State<JoinBetScreen> {
                       ),
                     ),
                   ),
-                  const SizedBox(width: 48), // Équilibrer avec l'icône
+                  const SizedBox(width: 48),
                 ],
               ),
             ),
 
-            // Contenu principal avec SingleChildScrollView pour éviter l'overflow
+            // Contenu principal
             Expanded(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.all(16),
@@ -275,14 +400,493 @@ class _JoinBetScreenState extends State<JoinBetScreen> {
                   width: double.infinity,
                   padding: const EdgeInsets.all(20),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF1F2937), // gray-800
+                    color: const Color(0xFF1F2937),
                     borderRadius: BorderRadius.circular(16),
                   ),
-                  child: isScanning ? _buildScannerView() : _buildMainContent(),
+                  child: showTokenSelection 
+                      ? _buildTokenSelectionView()
+                      : (isScanning ? _buildScannerView() : _buildMainContent()),
                 ),
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  // NOUVELLE MÉTHODE: Vue de sélection des jetons
+  Widget _buildTokenSelectionView() {
+    final suggestedAmount = (_betToJoin!['tokenAmount'] as num?)?.toInt() ?? 10;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // En-tête avec info du pari
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: const Color(0xFF065F46),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: const Color(0xFF10B981)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.check_circle, color: const Color(0xFF10B981), size: 24),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      'Pari trouvé !',
+                      style: const TextStyle(
+                        color: Color(0xFF10B981),
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                _betToJoin!['nom'] ?? 'Pari sans nom',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Mise suggérée: $suggestedAmount jetons',
+                style: const TextStyle(
+                  color: Colors.white70,
+                  fontSize: 14,
+                ),
+              ),
+            ],
+          ),
+        ),
+
+        const SizedBox(height: 24),
+
+        // Affichage du solde de jetons
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: const Color(0xFF10B981).withOpacity(0.2),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: const Color(0xFF10B981)),
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.monetization_on, color: Colors.amber, size: 24),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Votre solde de jetons',
+                      style: TextStyle(
+                        color: Colors.white70,
+                        fontSize: 14,
+                      ),
+                    ),
+                    _isLoadingTokens
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF10B981)),
+                            ),
+                          )
+                        : Text(
+                            '$_currentTokenBalance jetons',
+                            style: const TextStyle(
+                              color: Color(0xFF10B981),
+                              fontSize: 18,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                  ],
+                ),
+              ),
+              IconButton(
+                onPressed: _loadTokenBalance,
+                icon: Icon(
+                  Icons.refresh,
+                  color: Color(0xFF10B981),
+                ),
+                tooltip: 'Actualiser le solde',
+              ),
+            ],
+          ),
+        ),
+
+        const SizedBox(height: 24),
+
+        // Sélecteur de montant en jetons (repris de BuildPariScreen)
+        _buildTokenAmountSelector(),
+
+        const SizedBox(height: 32),
+
+        // Bouton rejoindre avec validation stricte des jetons
+        SizedBox(
+          width: double.infinity,
+          child: ElevatedButton(
+            onPressed: (_currentTokenBalance == 0 || _tokenAmount > _currentTokenBalance || isLoading)
+                ? null 
+                : _joinBetWithSelectedTokens,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: (_currentTokenBalance == 0 || _tokenAmount > _currentTokenBalance || isLoading)
+                  ? Colors.grey.shade600
+                  : const Color(0xFF10B981),
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+            child: isLoading 
+                ? const CircularProgressIndicator(
+                    valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                    strokeWidth: 2,
+                  )
+                : Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        _currentTokenBalance == 0 
+                            ? Icons.warning 
+                            : (_tokenAmount > _currentTokenBalance 
+                                ? Icons.error_outline 
+                                : Icons.add_circle_outline),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        _currentTokenBalance == 0 
+                            ? 'Aucun jeton disponible'
+                            : (_tokenAmount > _currentTokenBalance 
+                                ? 'Solde insuffisant'
+                                : 'Rejoindre avec $_tokenAmount jetons'),
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+          ),
+        ),
+        
+        // Message d'aide si pas assez de jetons
+        if (_currentTokenBalance == 0 || _tokenAmount > _currentTokenBalance) ...[
+          const SizedBox(height: 16),
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: Colors.orange.withOpacity(0.2),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Colors.orange),
+            ),
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      _currentTokenBalance == 0 ? Icons.warning : Icons.info_outline,
+                      color: Colors.orange,
+                      size: 24,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        _currentTokenBalance == 0 
+                            ? 'Vous devez avoir des jetons pour rejoindre un pari'
+                            : 'Solde insuffisant pour cette mise',
+                        style: const TextStyle(
+                          color: Colors.orange,
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  _currentTokenBalance == 0 
+                      ? 'Gagnez des jetons gratuitement en utilisant l\'application quotidiennement ou en complétant des défis.'
+                      : 'Réduisez votre mise à $_currentTokenBalance jetons maximum ou gagnez plus de jetons.',
+                  style: const TextStyle(
+                    color: Colors.orange,
+                    fontSize: 14,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 16),
+                ElevatedButton.icon(
+                  onPressed: () {
+                    Navigator.pushNamed(context, '/tokens');
+                  },
+                  icon: const Icon(Icons.monetization_on, color: Colors.white),
+                  label: const Text(
+                    'Gagner des jetons',
+                    style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.orange,
+                    padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  // Sélecteur de montant en jetons (repris et adapté de BuildPariScreen)
+  Widget _buildTokenAmountSelector() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Choisissez votre mise (en jetons)',
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: 16,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+        const SizedBox(height: 12),
+        
+        // Sélecteur rapide
+        if (_currentTokenBalance > 0) ...[
+          Row(
+            children: [
+              if (_currentTokenBalance >= 5) _buildQuickTokenButton(5),
+              if (_currentTokenBalance >= 5) const SizedBox(width: 8),
+              if (_currentTokenBalance >= 10) _buildQuickTokenButton(10),
+              if (_currentTokenBalance >= 10) const SizedBox(width: 8),
+              if (_currentTokenBalance >= 25) _buildQuickTokenButton(25),
+              if (_currentTokenBalance >= 25) const SizedBox(width: 8),
+              if (_currentTokenBalance >= 50) _buildQuickTokenButton(50),
+            ],
+          ),
+          const SizedBox(height: 16),
+        ],
+        
+        // Slider personnalisé
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: const Color(0xFF374151),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: _tokenAmount <= _currentTokenBalance 
+                  ? const Color(0xFF10B981) 
+                  : Colors.red, 
+              width: 2
+            ),
+          ),
+          child: Column(
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    'Montant personnalisé',
+                    style: TextStyle(color: Colors.white70, fontSize: 14),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: _tokenAmount <= _currentTokenBalance 
+                          ? const Color(0xFF10B981) 
+                          : Colors.red,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.monetization_on, color: Colors.amber, size: 16),
+                        const SizedBox(width: 4),
+                        Text(
+                          '$_tokenAmount',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              if (_currentTokenBalance > 0) ...[
+                Slider(
+                  value: _tokenAmount.toDouble().clamp(1, _currentTokenBalance.toDouble()),
+                  min: 1,
+                  max: _currentTokenBalance.toDouble().clamp(1, 1000),
+                  divisions: (_currentTokenBalance.clamp(1, 100) - 1).clamp(1, 99),
+                  activeColor: _tokenAmount <= _currentTokenBalance 
+                      ? const Color(0xFF10B981) 
+                      : Colors.red,
+                  inactiveColor: Colors.white24,
+                  onChanged: (value) {
+                    setState(() {
+                      _tokenAmount = value.round();
+                    });
+                  },
+                ),
+                Text(
+                  'Maximum: $_currentTokenBalance jetons',
+                  style: const TextStyle(color: Colors.white54, fontSize: 12),
+                ),
+              ] else ...[
+                const SizedBox(height: 20),
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: Colors.red.withOpacity(0.2),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: Colors.red),
+                  ),
+                  child: Column(
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(Icons.warning, color: Colors.red, size: 24),
+                          const SizedBox(width: 12),
+                          const Expanded(
+                            child: Text(
+                              'Aucun jeton disponible',
+                              style: TextStyle(
+                                color: Colors.red,
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      const Text(
+                        'Vous devez avoir des jetons pour rejoindre un pari. Gagnez des jetons gratuitement !',
+                        style: TextStyle(color: Colors.red, fontSize: 14),
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 12),
+                      ElevatedButton.icon(
+                        onPressed: () {
+                          Navigator.pushNamed(context, '/tokens');
+                        },
+                        icon: const Icon(Icons.monetization_on, color: Colors.white),
+                        label: const Text(
+                          'Gagner des jetons maintenant',
+                          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                        ),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.red,
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        
+        // Validation du montant
+        if (_tokenAmount > _currentTokenBalance && _currentTokenBalance > 0) ...[
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: Colors.red.withOpacity(0.2),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: Colors.red),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.warning, color: Colors.red, size: 16),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Solde insuffisant. Vous avez $_currentTokenBalance jetons.',
+                    style: const TextStyle(color: Colors.red, fontSize: 12),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  // Bouton de sélection rapide de jetons (repris de BuildPariScreen)
+  Widget _buildQuickTokenButton(int amount) {
+    final isSelected = _tokenAmount == amount;
+    final canAfford = amount <= _currentTokenBalance;
+    
+    return Expanded(
+      child: GestureDetector(
+        onTap: canAfford ? () {
+          setState(() {
+            _tokenAmount = amount;
+          });
+        } : null,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          decoration: BoxDecoration(
+            color: isSelected 
+                ? const Color(0xFF10B981) 
+                : (canAfford ? const Color(0xFF374151) : Colors.grey.withOpacity(0.3)),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: isSelected 
+                  ? const Color(0xFF10B981) 
+                  : (canAfford ? const Color(0xFF6B7280) : Colors.grey),
+              width: 2,
+            ),
+          ),
+          child: Column(
+            children: [
+              Icon(
+                Icons.monetization_on, 
+                color: canAfford 
+                    ? (isSelected ? Colors.white : Colors.amber) 
+                    : Colors.grey,
+                size: 20,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '$amount',
+                style: TextStyle(
+                  color: canAfford 
+                      ? (isSelected ? Colors.white : Colors.white70) 
+                      : Colors.grey,
+                  fontSize: 14,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -342,10 +946,10 @@ class _JoinBetScreenState extends State<JoinBetScreen> {
           width: double.infinity,
           height: 120,
           decoration: BoxDecoration(
-            color: const Color(0xFF374151), // gray-700
+            color: const Color(0xFF374151),
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
-              color: const Color(0xFF10B981), // green-500
+              color: const Color(0xFF10B981),
               width: 2,
               style: BorderStyle.solid,
             ),
@@ -387,15 +991,15 @@ class _JoinBetScreenState extends State<JoinBetScreen> {
         Expanded(
           child: Container(
             height: 1,
-            color: const Color(0xFF374151), // gray-700
+            color: const Color(0xFF374151),
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 16),
           child: Text(
             'OU',
-            style: const TextStyle(
-              color: Color(0xFF9CA3AF), // gray-400
+            style: TextStyle(
+              color: Color(0xFF9CA3AF),
               fontSize: 14,
               fontWeight: FontWeight.w500,
             ),
@@ -404,7 +1008,7 @@ class _JoinBetScreenState extends State<JoinBetScreen> {
         Expanded(
           child: Container(
             height: 1,
-            color: const Color(0xFF374151), // gray-700
+            color: const Color(0xFF374151),
           ),
         ),
       ],
@@ -426,10 +1030,10 @@ class _JoinBetScreenState extends State<JoinBetScreen> {
         const SizedBox(height: 12),
         Container(
           decoration: BoxDecoration(
-            color: const Color(0xFF374151), // gray-700
+            color: const Color(0xFF374151),
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
-              color: const Color(0xFF4B5563), // gray-600
+              color: const Color(0xFF4B5563),
             ),
           ),
           child: TextField(
@@ -444,7 +1048,7 @@ class _JoinBetScreenState extends State<JoinBetScreen> {
             decoration: const InputDecoration(
               hintText: 'Saisir le code du pari (6 chiffres)',
               hintStyle: TextStyle(
-                color: Color(0xFF9CA3AF), // gray-400
+                color: Color(0xFF9CA3AF),
                 fontSize: 14,
               ),
               border: InputBorder.none,
@@ -475,9 +1079,9 @@ class _JoinBetScreenState extends State<JoinBetScreen> {
       child: ElevatedButton(
         onPressed: isLoading 
             ? null 
-            : () => _joinBetWithCode(_codeController.text),
+            : () => _prepareBetJoin(_codeController.text), // MODIFIÉ: Utiliser _prepareBetJoin
         style: ElevatedButton.styleFrom(
-          backgroundColor: const Color(0xFF10B981), // green-500
+          backgroundColor: const Color(0xFF10B981),
           foregroundColor: Colors.white,
           padding: const EdgeInsets.symmetric(vertical: 16),
           shape: RoundedRectangleBorder(
@@ -495,7 +1099,7 @@ class _JoinBetScreenState extends State<JoinBetScreen> {
                 ),
               )
             : const Text(
-                'Rejoindre',
+                'Continuer',
                 style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w600,
@@ -577,7 +1181,7 @@ class _JoinBetScreenState extends State<JoinBetScreen> {
             width: double.infinity,
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: const Color(0xFF065F46), // green-800
+              color: const Color(0xFF065F46),
               borderRadius: BorderRadius.circular(12),
             ),
             child: Row(
@@ -588,10 +1192,10 @@ class _JoinBetScreenState extends State<JoinBetScreen> {
                   size: 20,
                 ),
                 const SizedBox(width: 12),
-                Expanded(
+                const Expanded(
                   child: Text(
                     'Positionnez le QR code dans le cadre pour le scanner automatiquement',
-                    style: const TextStyle(
+                    style: TextStyle(
                       color: Colors.white,
                       fontSize: 14,
                     ),

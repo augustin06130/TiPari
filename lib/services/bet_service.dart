@@ -16,149 +16,155 @@ class BetService {
 
 // Créer un pari avec des jetons
   Future<String> createBetWithTokens({
-    required String nom,
-    required String description,
-    required String theme,
-    required int tokenAmount, // Montant en jetons au lieu de devise
-  }) async {
-    try {
-      if (currentUser == null) {
-        throw Exception('Utilisateur non connecté');
+  required String nom,
+  required String description,
+  required String theme,
+  required int tokenAmount,
+}) async {
+  try {
+    if (currentUser == null) {
+      throw Exception('Utilisateur non connecté');
+    }
+
+    // Vérifier que l'utilisateur a assez de jetons
+    final currentBalance = await _tokenService.getUserTokenBalance();
+    if (currentBalance < tokenAmount) {
+      throw Exception('Solde de jetons insuffisant ($currentBalance/$tokenAmount)');
+    }
+
+    // Déduire les jetons pour créer le pari
+    final deductionSuccess = await _tokenService.deductTokens(
+      tokenAmount, 
+      'Création du pari: $nom'
+    );
+    if (!deductionSuccess) {
+      throw Exception('Erreur lors de la déduction des jetons');
+    }
+
+    // Générer un code de jointure unique
+    final joinCode = await generateUniqueJoinCode();
+
+    // Créer les données du pari avec système de jetons unifié
+    Map<String, dynamic> betData = {
+      'nom': nom,
+      'description': description,
+      'theme': theme.isNotEmpty ? theme : 'Général',
+      'creatorUid': currentUser!.uid,
+      'creatorEmail': currentUser!.email ?? '',
+      'creatorName': currentUser!.displayName ?? 'Utilisateur',
+      'createdAt': FieldValue.serverTimestamp(),
+      'updatedAt': FieldValue.serverTimestamp(),
+      'status': 'active',
+      'participants': [],
+      'totalParticipants': 0,
+      'isPublic': true,
+      'joinCode': joinCode,
+      
+      // NOUVEAU SYSTÈME UNIFIÉ POUR LES JETONS
+      'tokenAmount': tokenAmount,           // Mise suggérée par participant
+      'entryTokens': tokenAmount,          // Alias pour compatibilité
+      'userTokenAmounts': {                // Mises réelles par utilisateur
+        currentUser!.uid: tokenAmount
+      },
+      'totalTokensPot': tokenAmount,       // Pot total en jetons
+      'tokenBased': true,                  // Indicateur pari en jetons
+      
+      // Informations des participants avec noms
+      'participantNames': {
+        currentUser!.uid: currentUser!.displayName ?? 'Utilisateur'
+      },
+    };
+
+    // Ajouter le pari à la collection
+    DocumentReference betRef = await _firestore.collection('bets').add(betData);
+    
+    print('✅ Pari en jetons créé avec ID: ${betRef.id}, jetons déduits: $tokenAmount');
+    return betRef.id;
+  } catch (e) {
+    print('❌ Erreur création pari: $e');
+    throw Exception('Erreur lors de la création du pari: $e');
+  }
+}
+
+  // Rejoindre un pari avec des jetons
+  Future<void> joinBetWithTokens(String betId, int userTokenAmount) async {
+  try {
+    if (currentUser == null) {
+      throw Exception('Utilisateur non connecté');
+    }
+
+    print('🎯 Tentative de rejoindre le pari $betId avec $userTokenAmount jetons');
+
+    // Vérifier le solde utilisateur
+    final currentBalance = await _tokenService.getUserTokenBalance();
+    if (currentBalance < userTokenAmount) {
+      throw Exception('Solde de jetons insuffisant ($currentBalance/$userTokenAmount)');
+    }
+
+    final betRef = _firestore.collection('bets').doc(betId);
+    
+    await _firestore.runTransaction((transaction) async {
+      final betDoc = await transaction.get(betRef);
+      
+      if (!betDoc.exists) {
+        throw Exception('Pari non trouvé');
       }
 
-      // Vérifier que l'utilisateur a assez de jetons
-      final hasEnoughTokens = await _tokenService.hasEnoughTokensForBet(tokenAmount);
-      if (!hasEnoughTokens) {
-        throw Exception('Solde de jetons insuffisant');
+      final betData = betDoc.data() as Map<String, dynamic>;
+      
+      // Vérifier que l'utilisateur n'est pas déjà participant
+      final participants = List<String>.from(betData['participants'] ?? []);
+      if (participants.contains(currentUser!.uid)) {
+        throw Exception('Vous participez déjà à ce pari');
       }
 
-      // Déduire les jetons pour créer le pari
+      if (betData['creatorUid'] == currentUser!.uid) {
+        throw Exception('Vous ne pouvez pas participer à votre propre pari');
+      }
+
+      // Déduire les jetons DANS la transaction pour éviter les problèmes de concurrence
       final deductionSuccess = await _tokenService.deductTokens(
-        tokenAmount, 
-        'Création du pari: $nom'
+        userTokenAmount, 
+        'Participation au pari: ${betData['nom']}'
       );
       if (!deductionSuccess) {
         throw Exception('Erreur lors de la déduction des jetons');
       }
 
-      // Générer un code de jointure unique
-      final joinCode = await generateUniqueJoinCode();
+      // Ajouter l'utilisateur aux participants
+      participants.add(currentUser!.uid);
+      
+      // Mettre à jour les montants individuels
+      final userTokenAmounts = Map<String, dynamic>.from(betData['userTokenAmounts'] ?? {});
+      userTokenAmounts[currentUser!.uid] = userTokenAmount;
+      
+      // Calculer le nouveau pot total
+      final currentPot = (betData['totalTokensPot'] as num?)?.toInt() ?? 0;
+      final newPot = currentPot + userTokenAmount;
 
-      // Créer les données du pari avec jetons
-      Map<String, dynamic> betData = {
-        'nom': nom,
-        'description': description,
-        'theme': theme.isNotEmpty ? theme : null,
-        'creatorUid': currentUser!.uid,
-        'creatorEmail': currentUser!.email ?? '',
-        'creatorName': currentUser!.displayName ?? 'Utilisateur',
-        'createdAt': FieldValue.serverTimestamp(),
+      // Gérer les noms des participants
+      Map<String, dynamic> participantNames = Map<String, dynamic>.from(betData['participantNames'] ?? {});
+      participantNames[currentUser!.uid] = currentUser!.displayName ?? 'Utilisateur';
+
+      // Mettre à jour le document du pari
+      transaction.update(betRef, {
+        'participants': participants,
+        'totalParticipants': participants.length,
+        'userTokenAmounts': userTokenAmounts,
+        'totalTokensPot': newPot,
+        'participantNames': participantNames,
         'updatedAt': FieldValue.serverTimestamp(),
-        'status': 'active',
-        'participants': [],
-        'totalParticipants': 0,
-        'isPublic': true,
-        'joinCode': joinCode,
-        'tokenBased': true, // Nouveau: indique que c'est un pari en jetons
-        'entryTokens': tokenAmount, // Montant d'entrée en jetons
-        'totalTokenPot': tokenAmount, // Pot total en jetons
-        'tokenDistribution': {}, // Distribution des jetons par utilisateur
-      };
-
-      // Ajouter le pari à la collection 'bets'
-      DocumentReference betRef = await _firestore.collection('bets').add(betData);
-      
-      print('Pari en jetons créé avec ID: ${betRef.id}');
-      return betRef.id;
-    } catch (e) {
-      print('Erreur lors de la création du pari en jetons: $e');
-      throw Exception('Erreur lors de la création du pari: $e');
-    }
-  }
-
-  // Rejoindre un pari avec des jetons
-  Future<void> joinBetWithTokens(String betId) async {
-    try {
-      if (currentUser == null) {
-        throw Exception('Utilisateur non connecté');
-      }
-
-      final betRef = _firestore.collection('bets').doc(betId);
-      
-      await _firestore.runTransaction((transaction) async {
-        final betDoc = await transaction.get(betRef);
-        
-        if (!betDoc.exists) {
-          throw Exception('Pari non trouvé');
-        }
-
-        final betData = betDoc.data() as Map<String, dynamic>;
-        
-        // Vérifier que c'est un pari en jetons
-        if (betData['tokenBased'] != true) {
-          throw Exception('Ce pari n\'utilise pas le système de jetons');
-        }
-
-        final entryTokens = betData['entryTokens'] ?? 0;
-        
-        // Vérifier que l'utilisateur a assez de jetons
-        final hasEnoughTokens = await _tokenService.hasEnoughTokensForBet(entryTokens);
-        if (!hasEnoughTokens) {
-          throw Exception('Solde de jetons insuffisant ($entryTokens jetons requis)');
-        }
-
-        // Vérifier que l'utilisateur n'est pas déjà participant
-        final participants = List<String>.from(betData['participants'] ?? []);
-        if (participants.contains(currentUser!.uid)) {
-          throw Exception('Vous participez déjà à ce pari');
-        }
-
-        if (betData['creatorUid'] == currentUser!.uid) {
-          throw Exception('Vous ne pouvez pas participer à votre propre pari');
-        }
-
-        // Déduire les jetons
-        final deductionSuccess = await _tokenService.deductTokens(
-          entryTokens, 
-          'Participation au pari: ${betData['nom']}'
-        );
-        if (!deductionSuccess) {
-          throw Exception('Erreur lors de la déduction des jetons');
-        }
-
-        // Ajouter l'utilisateur aux participants
-        participants.add(currentUser!.uid);
-        
-        // Mettre à jour le pot total
-        final currentPot = betData['totalTokenPot'] ?? 0;
-        final newPot = currentPot + entryTokens;
-
-        // Récupérer les noms existants
-        Map<String, dynamic> participantNames = {};
-        if (betData['participantNames'] != null) {
-          participantNames = Map<String, dynamic>.from(betData['participantNames']);
-        }
-        
-        participantNames[currentUser!.uid] = currentUser!.displayName ?? 'Utilisateur';
-
-        transaction.update(betRef, {
-          'participants': participants,
-          'totalParticipants': participants.length,
-          'participantNames': participantNames,
-          'totalTokenPot': newPot,
-          'updatedAt': FieldValue.serverTimestamp(),
-        });
-
-        print('Utilisateur ${currentUser!.uid} ajouté au pari en jetons');
       });
 
-      await ensureParticipantNamesUpdated(betId);
-      print('Participation au pari en jetons réussie');
-    } catch (e) {
-      print('Erreur joinBetWithTokens: $e');
-      throw Exception('Erreur lors de la participation au pari: $e');
-    }
+      print('✅ Utilisateur ${currentUser!.uid} ajouté au pari avec $userTokenAmount jetons');
+    });
+
+    print('✅ Participation au pari réussie');
+  } catch (e) {
+    print('❌ Erreur joinBetWithTokens: $e');
+    throw Exception('Erreur lors de la participation au pari: $e');
   }
+}
 
   // Distribuer les jetons aux gagnants à la fin du pari
   Future<void> distributeTokensToWinners(String betId, List<String> winnerIds) async {
@@ -215,23 +221,136 @@ class BetService {
   }
 
   // Obtenir les informations de jetons d'un pari
-  Future<Map<String, dynamic>> getBetTokenInfo(String betId) async {
-    try {
-      final betDoc = await getBetById(betId);
-      final betData = betDoc.data() as Map<String, dynamic>;
+ Future<Map<String, dynamic>> getBetTokenInfo(String betId) async {
+  try {
+    final betDoc = await getBetById(betId);
+    final betData = betDoc.data() as Map<String, dynamic>;
 
-      return {
-        'isTokenBased': betData['tokenBased'] ?? false,
-        'entryTokens': betData['entryTokens'] ?? 0,
-        'totalTokenPot': betData['totalTokenPot'] ?? 0,
-        'tokensDistributed': betData['tokensDistributed'] ?? false,
-        'tokenDistribution': betData['tokenDistribution'] ?? {},
-      };
-    } catch (e) {
-      print('Erreur getBetTokenInfo: $e');
-      return {};
-    }
+    final userTokenAmounts = Map<String, dynamic>.from(betData['userTokenAmounts'] ?? {});
+    int totalPot = 0;
+    
+    // Calculer le pot total depuis les montants individuels
+    userTokenAmounts.forEach((userId, amount) {
+      totalPot += (amount as num).toInt();
+    });
+
+    return {
+      'isTokenBased': betData['tokenBased'] ?? false,
+      'suggestedAmount': (betData['tokenAmount'] as num?)?.toInt() ?? 10,
+      'entryTokens': (betData['entryTokens'] as num?)?.toInt() ?? 10, // Compatibilité
+      'userTokenAmounts': userTokenAmounts,
+      'totalTokensPot': totalPot,
+      'calculatedPot': totalPot, // Pot calculé en temps réel
+    };
+  } catch (e) {
+    print('❌ Erreur getBetTokenInfo: $e');
+    return {};
   }
+}
+
+Future<void> refundAllParticipantsTokens(String betId, String reason) async {
+  try {
+    final betDoc = await getBetById(betId);
+    final betData = betDoc.data() as Map<String, dynamic>;
+
+    final userTokenAmounts = Map<String, dynamic>.from(betData['userTokenAmounts'] ?? {});
+    
+    print('💰 Remboursement de ${userTokenAmounts.length} participants');
+    
+    // Rembourser chaque participant selon son montant réel
+    for (final entry in userTokenAmounts.entries) {
+      final userId = entry.key;
+      final amount = (entry.value as num).toInt();
+      
+      if (amount > 0) {
+        try {
+          if (userId == currentUser?.uid) {
+            // Pour l'utilisateur actuel
+            await _tokenService.addTokens(amount, reason);
+          } else {
+            // Pour les autres utilisateurs
+            await _tokenService.refundTokensToUser(userId, amount, reason);
+          }
+          print('✅ $amount jetons remboursés à $userId');
+        } catch (e) {
+          print('❌ Erreur remboursement pour $userId: $e');
+        }
+      }
+    }
+
+    // Marquer le pari comme ayant remboursé
+    await updateBet(betId, {
+      'tokensRefunded': true,
+      'refundedAt': FieldValue.serverTimestamp(),
+      'refundReason': reason,
+    });
+
+    print('✅ Remboursement terminé pour le pari $betId');
+  } catch (e) {
+    print('❌ Erreur refundAllParticipantsTokens: $e');
+    throw Exception('Erreur lors du remboursement: $e');
+  }
+}
+
+Future<void> forceUpdateAllParticipantNames(String betId) async {
+  try {
+    print('🔄 Mise à jour forcée des noms pour le pari: $betId');
+    
+    final betDoc = await _firestore.collection('bets').doc(betId).get();
+    
+    if (!betDoc.exists) {
+      print('❌ Pari $betId introuvable');
+      return;
+    }
+    
+    final betData = betDoc.data() as Map<String, dynamic>;
+    final participants = List<String>.from(betData['participants'] ?? []);
+    final creatorUid = betData['creatorUid'];
+    
+    // Récupérer tous les UIDs (créateur + participants)
+    Set<String> allUserIds = {};
+    if (creatorUid != null) allUserIds.add(creatorUid);
+    allUserIds.addAll(participants);
+    
+    // ✅ Ajouter aussi les utilisateurs des userTokenAmounts
+    if (betData['userTokenAmounts'] != null) {
+      final userTokenAmounts = Map<String, dynamic>.from(betData['userTokenAmounts']);
+      allUserIds.addAll(userTokenAmounts.keys);
+    }
+    
+    print('👥 Utilisateurs à mettre à jour: $allUserIds');
+    
+    if (allUserIds.isEmpty) {
+      print('⚠️ Aucun utilisateur trouvé');
+      return;
+    }
+    
+    // Récupérer les noms via notre méthode optimisée
+    final userNames = await getUserNamesByUidsOptimized(allUserIds.toList());
+    
+    // ✅ Ajouter l'utilisateur actuel si connecté
+    if (currentUser != null && allUserIds.contains(currentUser!.uid)) {
+      if (currentUser!.displayName != null && currentUser!.displayName!.isNotEmpty) {
+        userNames[currentUser!.uid] = currentUser!.displayName!;
+      } else if (currentUser!.email != null && currentUser!.email!.isNotEmpty) {
+        userNames[currentUser!.uid] = currentUser!.email!.split('@')[0];
+      }
+    }
+    
+    print('✅ Noms récupérés: $userNames');
+    
+    // Mettre à jour le document du pari
+    await _firestore.collection('bets').doc(betId).update({
+      'participantNames': userNames,
+      'updatedAt': FieldValue.serverTimestamp(),
+      'namesLastUpdated': FieldValue.serverTimestamp(),
+    });
+    
+    print('✅ Noms des participants mis à jour dans Firebase pour le pari $betId');
+  } catch (e) {
+    print('❌ Erreur lors de la mise à jour forcée des noms: $e');
+  }
+}
 
   // Annuler un pari et rembourser les jetons
   Future<void> cancelTokenBetAndRefund(String betId) async {
@@ -478,95 +597,120 @@ class BetService {
     }
   }
 
-  Future<Map<String, String>> getUserNamesByUidsOptimized(List<String> uids) async {
-    Map<String, String> userNames = {};
+Future<Map<String, String>> getUserNamesByUidsOptimized(List<String> uids) async {
+  Map<String, String> userNames = {};
+  
+  try {
+    if (uids.isEmpty) {
+      return userNames;
+    }
     
-    try {
-      if (uids.isEmpty) {
-        return userNames;
-      }
-      
-      print('Récupération des noms pour les UIDs: $uids'); // Debug
+    print('🔍 Récupération optimisée des noms pour: $uids');
 
-      // Récupérer tous les documents en parallèle
-      List<Future<DocumentSnapshot>> futures = uids.map((uid) => 
+    // ✅ ÉTAPE 1: Ajouter l'utilisateur actuel en priorité
+    if (currentUser != null && uids.contains(currentUser!.uid)) {
+      if (currentUser!.displayName != null && currentUser!.displayName!.isNotEmpty) {
+        userNames[currentUser!.uid] = currentUser!.displayName!;
+        print('✅ Utilisateur actuel (displayName): ${currentUser!.displayName}');
+      } else if (currentUser!.email != null && currentUser!.email!.isNotEmpty) {
+        final emailName = currentUser!.email!.split('@')[0];
+        userNames[currentUser!.uid] = emailName;
+        print('✅ Utilisateur actuel (email): $emailName');
+      }
+    }
+
+    // ✅ ÉTAPE 2: Récupérer les autres en parallèle
+    List<String> remainingUids = uids.where((uid) => !userNames.containsKey(uid)).toList();
+    
+    if (remainingUids.isNotEmpty) {
+      List<Future<DocumentSnapshot>> futures = remainingUids.map((uid) => 
         _firestore.collection('users').doc(uid).get()
       ).toList();
       
       List<DocumentSnapshot> docs = await Future.wait(futures);
       
-      // Traiter tous les résultats
       for (int i = 0; i < docs.length; i++) {
         final doc = docs[i];
-        final uid = uids[i];
+        final uid = remainingUids[i];
         
         if (doc.exists) {
           final userData = doc.data() as Map<String, dynamic>;
           
-          // Essayer plusieurs champs pour le nom avec une priorité
-          String userName = userData['displayName'] ?? 
-                          userData['name'] ?? 
-                          userData['userName'] ?? 
-                          userData['email']?.toString().split('@')[0] ??
-                          'Utilisateur';
+          // ✅ CORRECTION: Ordre de priorité strict avec 'name' en premier
+          String userName = '';
           
-          userNames[uid] = userName;
-          print('Nom trouvé pour $uid: $userName'); // Debug
-        } else {
-          userNames[uid] = 'Utilisateur';
-          print('Document non trouvé pour $uid, nom par défaut utilisé'); // Debug
-        }
-      }
-      
-      print('Tous les noms récupérés: $userNames'); // Debug
-      return userNames;
-    } catch (e) {
-      print('Erreur getUserNamesByUidsOptimized: $e'); // Debug
-      
-      // En cas d'erreur, essayer la méthode de fallback une par une
-      for (String uid in uids) {
-        if (!userNames.containsKey(uid)) {
-          try {
-            final fallbackName = await getUserNameByUidRobust(uid);
-            userNames[uid] = fallbackName;
-          } catch (fallbackError) {
-            print('Erreur fallback pour $uid: $fallbackError');
-            userNames[uid] = 'Utilisateur';
+          if (userData['name'] != null && userData['name'].toString().isNotEmpty) {
+            userName = userData['name'].toString();
+          } else if (userData['displayName'] != null && userData['displayName'].toString().isNotEmpty) {
+            userName = userData['displayName'].toString();
+          } else if (userData['email'] != null && userData['email'].toString().isNotEmpty) {
+            userName = userData['email'].toString().split('@')[0];
           }
+          
+          if (userName.isNotEmpty && userName != 'Utilisateur') {
+            userNames[uid] = userName;
+            print('✅ Nom trouvé pour $uid: $userName');
+          } else {
+            userNames[uid] = 'User_${uid.substring(0, 8)}';
+            print('⚠️ Fallback pour $uid: User_${uid.substring(0, 8)}');
+          }
+        } else {
+          userNames[uid] = 'User_${uid.substring(0, 8)}';
+          print('❌ Document non trouvé pour $uid, fallback: User_${uid.substring(0, 8)}');
         }
       }
-      return userNames;
     }
+    
+    print('✅ Récupération terminée: $userNames');
+    return userNames;
+  } catch (e) {
+    print('❌ Erreur getUserNamesByUidsOptimized: $e');
+    
+    // ✅ Fallback d'urgence
+    for (String uid in uids) {
+      if (!userNames.containsKey(uid)) {
+        userNames[uid] = 'User_${uid.substring(0, 8)}';
+      }
+    }
+    return userNames;
   }
+}
 
   // MÉTHODE DE FALLBACK - Version plus robuste de la méthode originale
-  Future<String> getUserNameByUidRobust(String uid) async {
-    try {
-      print('Récupération du nom pour UID: $uid'); // Debug
+Future<String> getUserNameByUidRobust(String uid) async {
+  try {
+    print('Récupération du nom pour UID: $uid');
+    
+    final userDoc = await _firestore.collection('users').doc(uid).get();
+    
+    if (userDoc.exists) {
+      final userData = userDoc.data() as Map<String, dynamic>;
       
-      final userDoc = await _firestore.collection('users').doc(uid).get();
+      // ✅ CORRECTION: Ordre de priorité avec 'name' en premier
+      String userName = '';
       
-      if (userDoc.exists) {
-        final userData = userDoc.data() as Map<String, dynamic>;
-        
-        // Essayer plusieurs champs possibles pour le nom
-        String userName = userData['name'] ?? 
-                        userData['displayName'] ?? 
-                        userData['userName'] ?? 
-                        userData['email']?.split('@')[0] ?? 
-                        'Utilisateur';
-        
-        print('Nom trouvé pour $uid: $userName'); // Debug
-        return userName;
-      } else {
-        print('Document utilisateur non trouvé pour UID: $uid'); // Debug
-        return 'Utilisateur';
+      if (userData['name'] != null && userData['name'].toString().isNotEmpty) {
+        userName = userData['name'].toString();
+      } else if (userData['displayName'] != null && userData['displayName'].toString().isNotEmpty) {
+        userName = userData['displayName'].toString();
+      } else if (userData['email'] != null && userData['email'].toString().isNotEmpty) {
+        userName = userData['email'].toString().split('@')[0];
       }
-    } catch (e) {
-      print('Erreur getUserNameByUidRobust pour $uid: $e'); // Debug
-      return 'Utilisateur';
+      
+      if (userName.isNotEmpty && userName != 'Utilisateur') {
+        print('Nom trouvé pour $uid: $userName');
+        return userName;
+      }
+    } else {
+      print('Document utilisateur non trouvé pour UID: $uid');
     }
+    
+    return 'User_${uid.substring(0, 8)}';
+  } catch (e) {
+    print('Erreur getUserNameByUidRobust pour $uid: $e');
+    return 'User_${uid.substring(0, 8)}';
   }
+}
 
   // Rejoindre un pari
   Future<void> joinBet(String betId) async {
@@ -638,35 +782,74 @@ class BetService {
 
   // AJOUTEZ aussi cette méthode utilitaire dans BetService pour forcer la mise à jour des noms :
 
-  Future<void> forceUpdateParticipantNames(String betId) async {
-    try {
-      final betDoc = await _firestore.collection('bets').doc(betId).get();
-      
-      if (!betDoc.exists) return;
-      
-      final betData = betDoc.data() as Map<String, dynamic>;
-      final participants = List<String>.from(betData['participants'] ?? []);
-      final creatorUid = betData['creatorUid'];
-      
-      // Récupérer tous les UIDs (créateur + participants)
-      Set<String> allUserIds = {};
-      if (creatorUid != null) allUserIds.add(creatorUid);
-      allUserIds.addAll(participants);
-      
-      // Récupérer les noms via notre méthode optimisée
-      final userNames = await getUserNamesByUidsOptimized(allUserIds.toList());
-      
-      // Mettre à jour le document du pari
-      await _firestore.collection('bets').doc(betId).update({
-        'participantNames': userNames,
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
-      
-      print('Noms des participants forcés pour le pari $betId: $userNames'); // Debug
-    } catch (e) {
-      print('Erreur lors de la mise à jour forcée des noms: $e'); // Debug
+ Future<void> forceUpdateParticipantNames(String betId) async {
+  try {
+    print('🔄 ForceUpdate des noms pour le pari: $betId');
+    
+    final betDoc = await _firestore.collection('bets').doc(betId).get();
+    
+    if (!betDoc.exists) {
+      print('❌ Pari $betId introuvable');
+      return;
     }
+    
+    final betData = betDoc.data() as Map<String, dynamic>;
+    final participants = List<String>.from(betData['participants'] ?? []);
+    final creatorUid = betData['creatorUid'];
+    
+    // Récupérer tous les UIDs (créateur + participants)
+    Set<String> allUserIds = {};
+    if (creatorUid != null) allUserIds.add(creatorUid);
+    allUserIds.addAll(participants);
+    
+    // ✅ NOUVEAU: Ajouter aussi les utilisateurs des userTokenAmounts
+    if (betData['userTokenAmounts'] != null) {
+      final userTokenAmounts = Map<String, dynamic>.from(betData['userTokenAmounts']);
+      allUserIds.addAll(userTokenAmounts.keys);
+    }
+    
+    // ✅ NOUVEAU: Ajouter les utilisateurs des userMiseChoices
+    if (betData['userMiseChoices'] != null) {
+      final userMiseChoices = Map<String, dynamic>.from(betData['userMiseChoices']);
+      allUserIds.addAll(userMiseChoices.keys);
+    }
+    
+    print('👥 Tous les utilisateurs trouvés: $allUserIds');
+    
+    if (allUserIds.isEmpty) {
+      print('⚠️ Aucun utilisateur à mettre à jour');
+      return;
+    }
+    
+    // Récupérer les noms via notre méthode optimisée
+    final userNames = await getUserNamesByUidsOptimized(allUserIds.toList());
+    
+    // ✅ AMÉLIORATION: Ajouter l'utilisateur actuel si connecté
+    if (currentUser != null && allUserIds.contains(currentUser!.uid)) {
+      if (currentUser!.displayName != null && currentUser!.displayName!.isNotEmpty) {
+        userNames[currentUser!.uid] = currentUser!.displayName!;
+        print('✅ Nom utilisateur actuel ajouté: ${currentUser!.displayName}');
+      } else if (currentUser!.email != null && currentUser!.email!.isNotEmpty) {
+        final emailName = currentUser!.email!.split('@')[0];
+        userNames[currentUser!.uid] = emailName;
+        print('✅ Email utilisateur actuel ajouté: $emailName');
+      }
+    }
+    
+    print('✅ Noms finaux récupérés: $userNames');
+    
+    // Mettre à jour le document du pari
+    await _firestore.collection('bets').doc(betId).update({
+      'participantNames': userNames,
+      'updatedAt': FieldValue.serverTimestamp(),
+      'namesLastUpdated': FieldValue.serverTimestamp(),
+    });
+    
+    print('✅ Noms forcés mis à jour dans Firebase pour le pari $betId');
+  } catch (e) {
+    print('❌ Erreur forceUpdateParticipantNames: $e');
   }
+}
 
   // MÉTHODE UTILITAIRE pour s'assurer que les noms des participants sont à jour
   Future<void> ensureParticipantNamesUpdated(String betId) async {

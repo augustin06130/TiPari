@@ -16,9 +16,12 @@ import 'screens/profile/profile_screen.dart';
 import 'services/ads_service.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';  
 import 'screens/token_screen.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+ 
+
 
   // Lance l'app avec initialisation différée
   runApp(const MyApp());
@@ -32,10 +35,15 @@ class MyApp extends StatelessWidget {
     await Firebase.initializeApp(
       options: DefaultFirebaseOptions.currentPlatform,
     );
+    FirebaseFirestore.instance.settings = const Settings(
+      persistenceEnabled: true,
+    );
     await MobileAds.instance.initialize();
     await AdService().initialize();
     await Future.delayed(const Duration(seconds: 2));
   }
+
+ 
 
   @override
   Widget build(BuildContext context) {

@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../../services/bet_service.dart';
 import '../../services/auth_service.dart';
+import '../../services/token_service.dart';
 
 class BetTrackingScreen extends StatefulWidget {
   const BetTrackingScreen({super.key});
@@ -14,13 +15,13 @@ class BetTrackingScreen extends StatefulWidget {
 class _BetTrackingScreenState extends State<BetTrackingScreen> with SingleTickerProviderStateMixin {
   final BetService _betService = BetService();
   final AuthService _authService = AuthService();
+  final TokenService _tokenService = TokenService();
   
   late String betId;
   bool isLoading = true;
   String? errorMessage;
   Map<String, dynamic>? betData;
   Map<String, String> userNames = {};
-  String currencySymbol = '€';
   bool isCreator = false;
   String? currentUserId;
   
@@ -28,17 +29,19 @@ class _BetTrackingScreenState extends State<BetTrackingScreen> with SingleTicker
   late AnimationController _animationController;
   late Animation<double> _fadeAnimation;
   
-  // Données des mises et montants
-  Map<String, Map<String, double>> allUserAmounts = {};
-  Map<String, double> userTotals = {};
-  List<Map<String, dynamic>> availableMises = [];
+  // ✅ CORRECTION: Variables pour les jetons au lieu des montants
+  Map<String, int> userTokens = {}; // Jetons par utilisateur
+  int totalTokensPot = 0; // Pot total en jetons
+  List<String> availableMises = []; // Mises disponibles (format simplifié)
+  Map<String, String> userSelectedMises = {}; // Sélections des utilisateurs
   
   // Sélection des mises gagnantes
   Set<String> selectedWinningMises = {};
   bool isSelectingWinners = false;
   
-  // Calculs de balance
-  Map<String, Map<String, double>> balanceCalculations = {};
+  // ✅ NOUVEAU: Variables pour les gagnants/perdants
+  List<String> winners = [];
+  List<String> losers = [];
   bool _initialized = false;
 
   @override
@@ -87,17 +90,19 @@ class _BetTrackingScreenState extends State<BetTrackingScreen> with SingleTicker
 
       isCreator = betData!['creatorUid'] == currentUserId;
 
-      if (betData!['deviseInfo'] != null && betData!['deviseInfo'] is Map) {
-        currencySymbol = betData!['deviseInfo']['symbol'] ?? '€';
-      }
-
       await _betService.forceUpdateParticipantNames(betId);
 
       await Future.wait([
-        _loadUserAmounts(),
+        _loadTokenAmounts(),
         _loadAvailableMises(),
         _loadUserNames(),
+        _loadUserSelections(),
       ]);
+
+      // ✅ Si le pari est terminé, charger les gagnants
+      if (_isBetCompleted()) {
+        _loadWinnersAndLosers();
+      }
 
       setState(() {
         isLoading = false;
@@ -113,348 +118,403 @@ class _BetTrackingScreenState extends State<BetTrackingScreen> with SingleTicker
     }
   }
 
-  Future<void> _loadUserAmounts() async {
-    allUserAmounts = await _betService.getAllUserMiseAmounts(betId);
-    _calculateUserTotals();
+  Future<void> _loadUserSelections() async {
+    userSelectedMises.clear();
+    
+    if (betData!['userMiseChoices'] != null && betData!['userMiseChoices'] is Map) {
+      final choices = Map<String, dynamic>.from(betData!['userMiseChoices']);
+      choices.forEach((userId, userChoice) {
+        String selectedMise = '';
+        
+        if (userChoice is List && userChoice.isNotEmpty) {
+          selectedMise = userChoice.first.toString();
+        } else if (userChoice is String && userChoice.isNotEmpty) {
+          selectedMise = userChoice;
+        }
+        
+        if (selectedMise.isNotEmpty) {
+          userSelectedMises[userId] = selectedMise;
+        }
+      });
+    }
+    
+    print('✅ Sélections utilisateur: $userSelectedMises');
+  }
+
+  void _loadWinnersAndLosers() {
+    winners.clear();
+    losers.clear();
+    
+    if (betData!['winners'] != null) {
+      winners = List<String>.from(betData!['winners']);
+    }
+    
+    // Calculer les perdants (tous les autres participants)
+    final allParticipants = <String>{};
+    if (betData!['creatorUid'] != null) {
+      allParticipants.add(betData!['creatorUid']);
+    }
+    if (betData!['participants'] != null) {
+      allParticipants.addAll(List<String>.from(betData!['participants']));
+    }
+    
+    for (String participant in allParticipants) {
+      if (!winners.contains(participant)) {
+        losers.add(participant);
+      }
+    }
+    
+    // Charger les mises gagnantes si disponibles
+    if (betData!['winningMises'] != null) {
+      selectedWinningMises = Set<String>.from(betData!['winningMises']);
+    }
+    
+    print('✅ Gagnants: $winners, Perdants: $losers');
+  }
+
+  Future<void> _loadTokenAmounts() async {
+    userTokens.clear();
+    totalTokensPot = 0;
+
+    if (betData == null) return;
+
+    // Charger depuis userTokenAmounts
+    if (betData!['userTokenAmounts'] != null && betData!['userTokenAmounts'] is Map) {
+      final userTokenAmounts = Map<String, dynamic>.from(betData!['userTokenAmounts']);
+      userTokenAmounts.forEach((userId, amount) {
+        if (amount is num) {
+          userTokens[userId] = amount.toInt();
+          totalTokensPot += amount.toInt();
+        }
+      });
+      print('✅ Jetons chargés depuis userTokenAmounts: $userTokens');
+    } else {
+      // Fallback : calculer avec le montant suggéré
+      final suggestedAmount = (betData!['tokenAmount'] as num?)?.toInt() ?? 
+                            (betData!['entryTokens'] as num?)?.toInt() ?? 10;
+      
+      final creatorUid = betData!['creatorUid'];
+      if (creatorUid != null) {
+        userTokens[creatorUid] = suggestedAmount;
+        totalTokensPot += suggestedAmount;
+      }
+
+      final participants = List<String>.from(betData!['participants'] ?? []);
+      for (String participantId in participants) {
+        userTokens[participantId] = suggestedAmount;
+        totalTokensPot += suggestedAmount;
+      }
+      print('⚠️ Fallback: jetons calculés avec montant suggéré ($suggestedAmount)');
+    }
   }
 
   Future<void> _loadAvailableMises() async {
-    availableMises = await _betService.getBetMises(betId);
+    availableMises.clear();
+    
+    if (betData!['mise'] != null && betData!['mise'] is List) {
+      final mises = List.from(betData!['mise']);
+      
+      for (var mise in mises) {
+        String miseText = '';
+        
+        if (mise is Map && mise['text'] != null) {
+          miseText = mise['text'].toString().trim();
+        } else if (mise is String) {
+          miseText = mise.trim();
+        }
+        
+        if (miseText.isNotEmpty && !availableMises.contains(miseText)) {
+          availableMises.add(miseText);
+        }
+      }
+    }
+    
+    print('✅ Mises disponibles: $availableMises');
   }
 
-  Future<void> _loadUserNames() async {
-    try {
-      Set<String> userIds = {};
-      
-      if (betData!['creatorUid'] != null) {
-        userIds.add(betData!['creatorUid']);
+Future<void> _loadUserNames() async {
+  try {
+    Set<String> userIds = {};
+    
+    if (betData!['creatorUid'] != null) {
+      userIds.add(betData!['creatorUid']);
+    }
+    
+    final participants = List<String>.from(betData!['participants'] ?? []);
+    userIds.addAll(participants);
+    userIds.addAll(userTokens.keys);
+    
+    print('🔍 Loading names for users: $userIds');
+    
+    Map<String, String> loadedUserNames = {};
+    
+    if (userIds.isNotEmpty) {
+      // ✅ ÉTAPE 1: Utilisateur actuel avec FirebaseAuth (PRIORITÉ MAXIMALE)
+      if (currentUserId != null && userIds.contains(currentUserId)) {
+        final currentUser = FirebaseAuth.instance.currentUser;
+        if (currentUser?.displayName != null && currentUser!.displayName!.isNotEmpty) {
+          loadedUserNames[currentUserId!] = currentUser.displayName!;
+          print('✅ Nom utilisateur actuel (Auth): ${currentUser.displayName}');
+        } else if (currentUser?.email != null && currentUser!.email!.isNotEmpty) {
+          loadedUserNames[currentUserId!] = currentUser.email!.split('@')[0];
+          print('✅ Email utilisateur actuel: ${currentUser.email!.split('@')[0]}');
+        }
       }
       
-      final participants = List<String>.from(betData!['participants'] ?? []);
-      userIds.addAll(participants);
-      userIds.addAll(allUserAmounts.keys);
-      
-      Map<String, String> loadedUserNames = {};
-      
-      if (userIds.isNotEmpty) {
-        if (betData!['participantNames'] != null) {
-          final participantNames = Map<String, dynamic>.from(betData!['participantNames']);
-          participantNames.forEach((uid, name) {
-            if (name != null && name.toString().isNotEmpty && userIds.contains(uid)) {
-              loadedUserNames[uid] = name.toString();
-            }
-          });
-        }
-        
-        for (String uid in userIds) {
-          if (!loadedUserNames.containsKey(uid) || 
-              loadedUserNames[uid] == null || 
-              loadedUserNames[uid]!.isEmpty ||
-              loadedUserNames[uid] == 'Utilisateur') {
-            try {
-              final userDoc = await FirebaseFirestore.instance
-                  .collection('users')
-                  .doc(uid)
-                  .get();
-              
-              if (userDoc.exists) {
-                final userData = userDoc.data();
-                String displayName = '';
-                
-                if (userData?['displayName'] != null && userData!['displayName'].toString().isNotEmpty) {
-                  displayName = userData['displayName'].toString();
-                }
-                else if (userData?['name'] != null && userData!['name'].toString().isNotEmpty) {
-                  displayName = userData['name'].toString();
-                }
-                else if (userData?['email'] != null && userData!['email'].toString().isNotEmpty) {
-                  final email = userData['email'].toString();
-                  displayName = email.split('@')[0];
-                }
-                
-                if (displayName.isNotEmpty) {
-                  loadedUserNames[uid] = displayName;
-                }
-              }
-            } catch (e) {
-              print('Erreur lors de la récupération du nom pour $uid: $e');
-            }
+      // ✅ ÉTAPE 2: Charger depuis participantNames du betData (priorité)
+      if (betData!['participantNames'] != null) {
+        final participantNames = Map<String, dynamic>.from(betData!['participantNames']);
+        participantNames.forEach((uid, name) {
+          if (name != null && 
+              name.toString().isNotEmpty && 
+              name.toString() != 'Utilisateur' &&
+              userIds.contains(uid) &&
+              !loadedUserNames.containsKey(uid)) { // ✅ Ne pas écraser les noms déjà trouvés
+            loadedUserNames[uid] = name.toString();
+            print('✅ Nom trouvé dans participantNames pour $uid: ${name.toString()}');
           }
-        }
-        
-        if (currentUserId != null && userIds.contains(currentUserId)) {
-          final currentUser = FirebaseAuth.instance.currentUser;
-          if (currentUser?.displayName != null && currentUser!.displayName!.isNotEmpty) {
-            loadedUserNames[currentUserId!] = currentUser.displayName!;
-          } else if (currentUser?.email != null && currentUser!.email!.isNotEmpty) {
-            loadedUserNames[currentUserId!] = currentUser.email!.split('@')[0];
-          }
-        }
-        
-        for (String uid in userIds) {
-          if (!loadedUserNames.containsKey(uid) || 
-              loadedUserNames[uid] == null || 
-              loadedUserNames[uid]!.isEmpty || 
-              loadedUserNames[uid] == 'Utilisateur') {
-            loadedUserNames[uid] = 'User_${uid.substring(0, 8)}';
-          }
-        }
-        
-        setState(() {
-          userNames = loadedUserNames;
         });
       }
-    } catch (e) {
-      print('Erreur lors du chargement des noms: $e');
+      
+      // ✅ ÉTAPE 3: Pour les utilisateurs sans nom, chercher dans Firestore users
+      for (String uid in userIds) {
+        if (!loadedUserNames.containsKey(uid) || 
+            loadedUserNames[uid] == null || 
+            loadedUserNames[uid]!.isEmpty ||
+            loadedUserNames[uid] == 'Utilisateur') {
+          try {
+            print('🔍 Recherche Firestore pour $uid...');
+            final userDoc = await FirebaseFirestore.instance
+                .collection('users')
+                .doc(uid)
+                .get();
+            
+            if (userDoc.exists) {
+              final userData = userDoc.data();
+              String displayName = '';
+              
+              // ✅ CORRECTION: Ordre de priorité avec 'name' en premier
+              if (userData?['name'] != null && userData!['name'].toString().isNotEmpty) {
+                displayName = userData['name'].toString();
+              }
+              else if (userData?['displayName'] != null && userData!['displayName'].toString().isNotEmpty) {
+                displayName = userData['displayName'].toString();
+              }
+              else if (userData?['email'] != null && userData!['email'].toString().isNotEmpty) {
+                final email = userData['email'].toString();
+                displayName = email.split('@')[0];
+              }
+              
+              if (displayName.isNotEmpty) {
+                loadedUserNames[uid] = displayName;
+                print('✅ Nom trouvé dans Firestore pour $uid: $displayName');
+              }
+            } else {
+              print('❌ Document Firestore introuvable pour $uid');
+            }
+          } catch (e) {
+            print('❌ Erreur Firestore pour $uid: $e');
+          }
+        }
+      }
+      
+      // ✅ ÉTAPE 4: Fallback pour les utilisateurs sans nom
+      for (String uid in userIds) {
+        if (!loadedUserNames.containsKey(uid) || 
+            loadedUserNames[uid] == null || 
+            loadedUserNames[uid]!.isEmpty || 
+            loadedUserNames[uid] == 'Utilisateur') {
+          loadedUserNames[uid] = 'User_${uid.substring(0, 8)}';
+          print('⚠️ Fallback pour $uid: User_${uid.substring(0, 8)}');
+        }
+      }
+      
+      print('✅ Noms finaux chargés: $loadedUserNames');
+      
+      setState(() {
+        userNames = loadedUserNames;
+      });
     }
+  } catch (e) {
+    print('❌ Erreur lors du chargement des noms: $e');
   }
-
+}
   // NOUVELLE MÉTHODE: Annuler le pari en cours
   Future<void> _cancelOngoingBet() async {
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: const Color(0xFF1F2937),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Row(
-          children: [
-            Icon(Icons.warning, color: Colors.orange, size: 28),
-            const SizedBox(width: 12),
-            const Text('Annuler le pari en cours', style: TextStyle(color: Colors.white)),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Êtes-vous sûr de vouloir annuler ce pari en cours ?',
-              style: const TextStyle(color: Color(0xFFCBD5E1), fontSize: 16),
-            ),
-            const SizedBox(height: 16),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: Colors.orange.withOpacity(0.1),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: Colors.orange.withOpacity(0.3)),
-              ),
-              child: Column(
-                children: [
-                  Row(
-                    children: [
-                      Icon(Icons.info_outline, color: Colors.orange, size: 20),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'Aucun gagnant ne sera désigné.',
-                          style: const TextStyle(color: Colors.orange, fontSize: 12),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Icon(Icons.account_balance_wallet, color: Colors.orange, size: 20),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'Les montants misés seront remboursés.',
-                          style: const TextStyle(color: Colors.orange, fontSize: 12),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Non, continuer', style: TextStyle(color: Colors.grey)),
+  final confirm = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      backgroundColor: const Color(0xFF1F2937),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      title: Row(
+        children: [
+          Icon(Icons.warning, color: Colors.orange, size: 28),
+          const SizedBox(width: 12),
+          const Text('Annuler le pari en cours', style: TextStyle(color: Colors.white)),
+        ],
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Êtes-vous sûr de vouloir annuler ce pari en cours ?',
+            style: const TextStyle(color: Color(0xFFCBD5E1), fontSize: 16),
           ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            style: TextButton.styleFrom(foregroundColor: Colors.orange),
-            child: const Text('Oui, annuler'),
+          const SizedBox(height: 16),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Colors.orange.withOpacity(0.1),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: Colors.orange.withOpacity(0.3)),
+            ),
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.info_outline, color: Colors.orange, size: 20),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Aucun gagnant ne sera désigné.',
+                        style: const TextStyle(color: Colors.orange, fontSize: 12),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Icon(Icons.account_balance_wallet, color: Colors.orange, size: 20),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Les montants misés seront remboursés selon les montants réels.',
+                        style: const TextStyle(color: Colors.orange, fontSize: 12),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ],
       ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text('Non, continuer', style: TextStyle(color: Colors.grey)),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(context, true),
+          style: TextButton.styleFrom(foregroundColor: Colors.orange),
+          child: const Text('Oui, annuler'),
+        ),
+      ],
+    ),
+  );
+
+  if (confirm != true) return;
+
+  setState(() {
+    isLoading = true;
+  });
+
+  try {
+    // Utiliser la nouvelle méthode de remboursement du BetService
+    await _betService.refundAllParticipantsTokens(
+      betId, 
+      'Remboursement pari annulé en cours: ${betData!['nom']}'
     );
 
-    if (confirm != true) return;
+    // Mettre à jour le statut du pari
+    await _betService.updateBet(betId, {
+      'status': 'cancelled',
+      'cancelledAt': FieldValue.serverTimestamp(),
+      'cancelledBy': currentUserId,
+      'cancelReason': 'Annulé pendant le pari en cours',
+    });
 
+    await _updateBetStatusInAllHistories('cancelled');
+    
+    _showSnackBar('Pari annulé avec succès. Les jetons ont été remboursés automatiquement.');
+    
+    Future.delayed(const Duration(seconds: 2), () {
+      Navigator.pushNamedAndRemoveUntil(
+        context, 
+        '/home', 
+        (route) => false
+      );
+    });
+    
+  } catch (e) {
+    _showSnackBar('Erreur lors de l\'annulation: $e', isError: true);
+  } finally {
     setState(() {
-      isLoading = true;
-    });
-
-    try {
-      // Mettre à jour le statut du pari
-      await _betService.updateBet(betId, {
-        'status': 'cancelled',
-        'cancelledAt': FieldValue.serverTimestamp(),
-        'cancelledBy': currentUserId,
-        'cancelReason': 'Annulé pendant le pari en cours',
-      });
-
-      // Mettre à jour dans l'historique de tous les participants
-      await _updateBetStatusInAllHistories('cancelled');
-      
-      _showSnackBar('Pari annulé avec succès.');
-      
-      // Retourner à l'écran d'accueil après un délai
-      Future.delayed(const Duration(seconds: 2), () {
-        Navigator.pushNamedAndRemoveUntil(
-          context, 
-          '/home', 
-          (route) => false
-        );
-      });
-      
-    } catch (e) {
-      _showSnackBar('Erreur lors de l\'annulation: $e', isError: true);
-    } finally {
-      setState(() {
-        isLoading = false;
-      });
-    }
-  }
-
-  Future<void> _refreshUserNames() async {
-    try {
-      await _betService.forceUpdateParticipantNames(betId);
-      final bet = await _betService.getBetById(betId);
-      betData = bet.data() as Map<String, dynamic>;
-      await _loadUserNames();
-    } catch (e) {
-      print('Erreur lors du rafraîchissement des noms: $e');
-    }
-  }
-
-  String _getUserDisplayName(String userId) {
-    if (userNames.containsKey(userId) && 
-        userNames[userId] != null && 
-        userNames[userId]!.isNotEmpty &&
-        userNames[userId] != 'Utilisateur') {
-      return userNames[userId]!;
-    }
-    
-    if (userId == currentUserId) {
-      final currentUser = FirebaseAuth.instance.currentUser;
-      if (currentUser?.displayName != null && currentUser!.displayName!.isNotEmpty) {
-        return currentUser.displayName!;
-      } else if (currentUser?.email != null && currentUser!.email!.isNotEmpty) {
-        return currentUser.email!.split('@')[0];
-      }
-    }
-    
-    if (betData != null && betData!['participantNames'] != null) {
-      final participantNames = Map<String, dynamic>.from(betData!['participantNames']);
-      final name = participantNames[userId]?.toString();
-      if (name != null && name.isNotEmpty && name != 'Utilisateur') {
-        return name;
-      }
-    }
-    
-    return 'User_${userId.substring(0, 8)}';
-  }
-
-  void _calculateUserTotals() {
-    userTotals.clear();
-    
-    allUserAmounts.forEach((userId, amounts) {
-      double total = amounts.values.fold(0.0, (sum, amount) => sum + amount);
-      userTotals[userId] = total;
+      isLoading = false;
     });
   }
+}
 
-  Map<String, Map<String, double>> _calculateBalances() {
-    if (selectedWinningMises.isEmpty) return {};
-
-    Map<String, Map<String, double>> balances = {};
+Future<void> _refreshUserNames() async {
+  try {
+    print('🔄 Rafraîchissement des noms...');
     
-    for (String userId in allUserAmounts.keys) {
-      balances[userId] = {};
-      for (String otherUserId in allUserAmounts.keys) {
-        if (userId != otherUserId) {
-          balances[userId]![otherUserId] = 0.0;
-        }
-      }
-    }
-
-    for (String winningMise in selectedWinningMises) {
-      Map<String, double> winnersAmounts = {};
-      Map<String, double> losersAmounts = {};
-      
-      allUserAmounts.forEach((userId, userMises) {
-        if (userMises.containsKey(winningMise)) {
-          winnersAmounts[userId] = userMises[winningMise]!;
-        } else {
-          double totalOtherBets = userMises.values.fold(0.0, (sum, amount) => sum + amount);
-          if (totalOtherBets > 0) {
-            losersAmounts[userId] = totalOtherBets;
-          }
-        }
-      });
-
-      double totalWinningsPool = losersAmounts.values.fold(0.0, (sum, amount) => sum + amount);
-      double totalWinnersStake = winnersAmounts.values.fold(0.0, (sum, amount) => sum + amount);
-
-      if (totalWinnersStake > 0 && totalWinningsPool > 0) {
-        winnersAmounts.forEach((winnerId, winnerStake) {
-          double proportionalShare = (winnerStake / totalWinnersStake) * totalWinningsPool;
-          
-          losersAmounts.forEach((loserId, loserAmount) {
-            double amountToTransfer = (proportionalShare / totalWinningsPool) * loserAmount;
-            balances[loserId]![winnerId] = (balances[loserId]![winnerId] ?? 0.0) + amountToTransfer;
-          });
-        });
-      }
-    }
-
-    return balances;
-  }
-
-  Map<String, Map<String, double>> _simplifyBalances(Map<String, Map<String, double>> rawBalances) {
-    Map<String, Map<String, double>> simplified = {};
-    Set<String> processedPairs = {};
+    // Utiliser la nouvelle méthode de mise à jour forcée
+    await _betService.forceUpdateAllParticipantNames(betId);
     
-    for (String userId in rawBalances.keys) {
-      simplified[userId] = {};
-    }
-
-    rawBalances.forEach((userId, debts) {
-      debts.forEach((creditorId, amount) {
-        if (amount > 0) {
-          String pairKey = '${userId}_$creditorId';
-          String reversePairKey = '${creditorId}_$userId';
-          
-          if (!processedPairs.contains(pairKey) && !processedPairs.contains(reversePairKey)) {
-            double reverseDebt = rawBalances[creditorId]?[userId] ?? 0.0;
-            
-            if (reverseDebt > 0) {
-              double netAmount = amount - reverseDebt;
-              if (netAmount > 0) {
-                simplified[userId]![creditorId] = netAmount;
-              } else if (netAmount < 0) {
-                simplified[creditorId]![userId] = -netAmount;
-              }
-            } else {
-              simplified[userId]![creditorId] = amount;
-            }
-            
-            processedPairs.add(pairKey);
-            processedPairs.add(reversePairKey);
-          }
-        }
-      });
-    });
-
-    return simplified;
+    // Recharger les données du pari
+    final bet = await _betService.getBetById(betId);
+    betData = bet.data() as Map<String, dynamic>;
+    
+    // Recharger les noms
+    await _loadUserNames();
+    
+    print('✅ Rafraîchissement terminé');
+  } catch (e) {
+    print('❌ Erreur lors du rafraîchissement des noms: $e');
   }
+}
+
+String _getUserDisplayName(String userId) {
+  // ✅ PRIORITÉ 1: Vérifier dans userNames (chargé par _loadUserNames)
+  if (userNames.containsKey(userId) && 
+      userNames[userId] != null && 
+      userNames[userId]!.isNotEmpty &&
+      userNames[userId] != 'Utilisateur') {
+    return userNames[userId]!;
+  }
+  
+  // ✅ PRIORITÉ 2: Si c'est l'utilisateur actuel, essayer avec FirebaseAuth
+  if (userId == currentUserId) {
+    final currentUser = FirebaseAuth.instance.currentUser;
+    if (currentUser?.displayName != null && currentUser!.displayName!.isNotEmpty) {
+      return currentUser.displayName!;
+    } else if (currentUser?.email != null && currentUser!.email!.isNotEmpty) {
+      return currentUser.email!.split('@')[0];
+    }
+  }
+  
+  // ✅ PRIORITÉ 3: Vérifier dans participantNames du betData
+  if (betData != null && betData!['participantNames'] != null) {
+    final participantNames = Map<String, dynamic>.from(betData!['participantNames']);
+    final name = participantNames[userId]?.toString();
+    if (name != null && name.isNotEmpty && name != 'Utilisateur') {
+      return name;
+    }
+  }
+  
+  // ✅ DEBUGGING: Logs détaillés
+  print('❌ getUserDisplayName FAILED pour $userId:');
+  print('   - userNames: ${userNames[userId]}');
+  print('   - currentUserId: $currentUserId');
+  print('   - participantNames: ${betData?['participantNames']?[userId]}');
+  print('   - userNames complet: $userNames');
+  
+  // Fallback amélioré
+  return 'User_${userId.substring(0, 8)}';
+}
 
   Future<void> _closeBet() async {
     if (selectedWinningMises.isEmpty) {
@@ -556,118 +616,131 @@ class _BetTrackingScreenState extends State<BetTrackingScreen> with SingleTicker
     }
   }
 
-  Future<void> _closeBetWithWinners() async {
-    try {
-      if (selectedWinningMises.isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Veuillez sélectionner au moins une mise gagnante'),
-            backgroundColor: Colors.red,
-          ),
-        );
-        return;
-      }
-
-      showDialog(
-        context: context,
-        barrierDismissible: false,
-        builder: (context) => const Center(
-          child: CircularProgressIndicator(),
-        ),
-      );
-
-      final winners = <String>[];
-      final losers = <String>[];
-
-      for (final participantId in allUserAmounts.keys) {
-        final userMises = allUserAmounts[participantId] ?? {};
-        
-        bool hasWinningMise = false;
-        
-        for (final selectedMise in selectedWinningMises) {
-          if (userMises.containsKey(selectedMise) && (userMises[selectedMise] ?? 0) > 0) {
-            hasWinningMise = true;
-            break;
-          }
-        }
-        
-        if (hasWinningMise) {
-          winners.add(participantId);
-        } else {
-          losers.add(participantId);
-        }
-      }
-
-      final rawBalances = _calculateBalances();
-      final finalBalances = _simplifyBalances(rawBalances);
-
-      await FirebaseFirestore.instance
-          .collection('bets')
-          .doc(betId)
-          .update({
-        'status': 'completed',
-        'winners': winners,
-        'winningMises': selectedWinningMises.toList(),
-        'closedAt': FieldValue.serverTimestamp(),
-        'closedBy': FirebaseAuth.instance.currentUser?.uid,
-        'finalBalances': finalBalances,
-        'balanceCalculations': rawBalances,
-      });
-
-      final batch = FirebaseFirestore.instance.batch();
-      
-      for (final participantId in allUserAmounts.keys) {
-        final userRef = FirebaseFirestore.instance
-            .collection('users')
-            .doc(participantId);
-        
-        if (winners.contains(participantId)) {
-          batch.update(userRef, {
-            'wonBets': FieldValue.increment(1),
-            'totalBets': FieldValue.increment(1),
-          });
-        } else {
-          batch.update(userRef, {
-            'lostBets': FieldValue.increment(1),
-            'totalBets': FieldValue.increment(1),
-          });
-        }
-      }
-
-      await batch.commit();
-      await _updateBetStatusInAllHistories('completed');
-
-      Navigator.pop(context);
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Pari clôturé avec succès! ${winners.length} gagnant(s), ${losers.length} perdant(s)',
-          ),
-          backgroundColor: Colors.green,
-        ),
-      );
-
-      Navigator.pushReplacementNamed(
-        context,
-        '/bet_balance',
-        arguments: {'betId': betId},
-      );
-
-    } catch (e) {
-      if (Navigator.canPop(context)) {
-        Navigator.pop(context);
-      }
-      
-      print('Erreur lors de la clôture du pari: $e');
+Future<void> _closeBetWithWinners() async {
+  try {
+    if (selectedWinningMises.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Erreur lors de la clôture du pari'),
+          content: Text('Veuillez sélectionner au moins une mise gagnante'),
           backgroundColor: Colors.red,
         ),
       );
+      return;
     }
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => const Center(
+        child: CircularProgressIndicator(),
+      ),
+    );
+
+    final winnersToSet = <String>[];
+    final losersToSet = <String>[];
+
+    // ✅ CORRECTION: Utiliser userSelectedMises pour déterminer les gagnants
+    for (final participantId in userTokens.keys) {
+      final userSelectedMise = userSelectedMises[participantId];
+      
+      bool hasWinningMise = false;
+      
+      if (userSelectedMise != null && selectedWinningMises.contains(userSelectedMise)) {
+        hasWinningMise = true;
+      }
+      
+      if (hasWinningMise) {
+        winnersToSet.add(participantId);
+      } else {
+        losersToSet.add(participantId);
+      }
+    }
+
+    // ✅ NOUVEAU: Calculer et distribuer les jetons aux gagnants
+    if (winnersToSet.isNotEmpty) {
+      final tokensPerWinner = (totalTokensPot / winnersToSet.length).floor();
+      
+      for (String winnerId in winnersToSet) {
+        try {
+          // ✅ CORRECTION: Utiliser la méthode correcte addTokens avec 2 paramètres
+          await _tokenService.addTokens(tokensPerWinner, winnerId);
+        } catch (e) {
+          print('Erreur distribution jetons pour $winnerId: $e');
+        }
+      }
+    }
+
+    // ✅ Mettre à jour le pari dans Firebase
+    await FirebaseFirestore.instance
+        .collection('bets')
+        .doc(betId)
+        .update({
+      'status': 'completed',
+      'winners': winnersToSet,
+      'losers': losersToSet,
+      'winningMises': selectedWinningMises.toList(),
+      'closedAt': FieldValue.serverTimestamp(),
+      'closedBy': FirebaseAuth.instance.currentUser?.uid,
+      'totalPotDistributed': totalTokensPot,
+      'tokensPerWinner': winnersToSet.isNotEmpty ? (totalTokensPot / winnersToSet.length).floor() : 0,
+    });
+
+    // ✅ Mettre à jour les statistiques des utilisateurs
+    final batch = FirebaseFirestore.instance.batch();
+    
+    for (final participantId in userTokens.keys) {
+      final userRef = FirebaseFirestore.instance
+          .collection('users')
+          .doc(participantId);
+      
+      if (winnersToSet.contains(participantId)) {
+        batch.update(userRef, {
+          'wonBets': FieldValue.increment(1),
+          'totalBets': FieldValue.increment(1),
+        });
+      } else {
+        batch.update(userRef, {
+          'lostBets': FieldValue.increment(1),
+          'totalBets': FieldValue.increment(1),
+        });
+      }
+    }
+
+    await batch.commit();
+    await _updateBetStatusInAllHistories('completed');
+
+    Navigator.pop(context);
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Pari clôturé ! ${winnersToSet.length} gagnant(s), ${losersToSet.length} perdant(s). $totalTokensPot jetons distribués.',
+        ),
+        backgroundColor: Colors.green,
+      ),
+    );
+
+    // ✅ CORRECTION: Rediriger vers l'accueil au lieu de bet_balance
+    Navigator.pushNamedAndRemoveUntil(
+      context, 
+      '/home', 
+      (route) => false
+    );
+
+  } catch (e) {
+    if (Navigator.canPop(context)) {
+      Navigator.pop(context);
+    }
+    
+    print('Erreur lors de la clôture du pari: $e');
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Erreur lors de la clôture du pari'),
+        backgroundColor: Colors.red,
+      ),
+    );
   }
+}
 
   Future<void> _updateBetStatusInAllHistories(String newStatus) async {
     try {
@@ -1000,8 +1073,7 @@ class _BetTrackingScreenState extends State<BetTrackingScreen> with SingleTicker
   }
 
   Widget _buildParticipantsOverview() {
-    final totalPot = userTotals.values.fold(0.0, (sum, amount) => sum + amount);
-    final participantCount = allUserAmounts.length;
+    final participantCount = userTokens.length;
 
     return Container(
       width: double.infinity,
@@ -1044,13 +1116,40 @@ class _BetTrackingScreenState extends State<BetTrackingScreen> with SingleTicker
               Expanded(
                 child: _buildStatItem(
                   'Pot total', 
-                  '$currencySymbol${totalPot.toStringAsFixed(2)}', 
+                  '$totalTokensPot jetons', 
                   Icons.account_balance_wallet,
                   Colors.amber,
                 ),
               ),
             ],
           ),
+          if (_isBetCompleted() && winners.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFF064E3B),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: const Color(0xFF00FFAA)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.emoji_events, color: Color(0xFF00FFAA), size: 20),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '${winners.length} gagnant(s) • ${(totalTokensPot / winners.length).floor()} jetons chacun',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Color(0xFF00FFAA),
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -1099,42 +1198,16 @@ class _BetTrackingScreenState extends State<BetTrackingScreen> with SingleTicker
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              const Text(
-                'Détail des mises',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.white,
-                ),
-              ),
-              const Spacer(),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF10B981).withOpacity(0.2),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text(
-                  '${allUserAmounts.length} joueurs',
-                  style: const TextStyle(
-                    color: Color(0xFF10B981),
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-            ],
-          ),
           const SizedBox(height: 16),
-          ...allUserAmounts.entries.map((entry) {
+          ...userTokens.entries.map((entry) {
             final userId = entry.key;
-            final userMises = entry.value;
+            final userTokenAmount = entry.value;
             final userName = _getUserDisplayName(userId);
-            final userTotal = userTotals[userId] ?? 0.0;
+            final userSelectedMise = userSelectedMises[userId];
             final isCurrentUser = userId == currentUserId;
             final isUserCreator = userId == betData!['creatorUid'];
+            final isWinner = winners.contains(userId);
+            final isLoser = losers.contains(userId);
 
             return Container(
               margin: const EdgeInsets.only(bottom: 12),
@@ -1142,167 +1215,199 @@ class _BetTrackingScreenState extends State<BetTrackingScreen> with SingleTicker
               decoration: BoxDecoration(
                 color: isCurrentUser 
                     ? const Color(0xFF065F46)
-                    : const Color(0xFF374151),
+                    : (isWinner 
+                        ? const Color(0xFF064E3B) 
+                        : (isLoser 
+                            ? const Color(0xFF7F1D1D).withOpacity(0.3)
+                            : const Color(0xFF374151))),
                 borderRadius: BorderRadius.circular(12),
                 border: isCurrentUser 
                     ? Border.all(color: const Color(0xFF10B981), width: 2)
-                    : null,
+                    : (isWinner 
+                        ? Border.all(color: const Color(0xFF00FFAA), width: 1)
+                        : (isLoser 
+                            ? Border.all(color: Colors.red.withOpacity(0.5), width: 1)
+                            : null)),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  // ✅ PREMIÈRE LIGNE: Avatar + Nom
                   Row(
                     children: [
                       CircleAvatar(
-                        radius: 20,
+                        radius: 18,
                         backgroundColor: isUserCreator 
                             ? const Color(0xFF10B981) 
-                            : const Color(0xFF6B7280),
+                            : (isWinner 
+                                ? const Color(0xFF00FFAA)
+                                : (isLoser 
+                                    ? Colors.red 
+                                    : const Color(0xFF6B7280))),
                         child: Text(
                           userName[0].toUpperCase(),
                           style: const TextStyle(
                             color: Colors.white,
                             fontWeight: FontWeight.bold,
+                            fontSize: 14,
                           ),
                         ),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Flexible(
-                                  child: Text(
-                                    userName,
-                                    style: TextStyle(
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.w600,
-                                      color: isCurrentUser 
-                                          ? const Color(0xFF10B981)
-                                          : Colors.white,
-                                    ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                                if (isUserCreator) ...[
-                                  const SizedBox(width: 8),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFF10B981),
-                                      borderRadius: BorderRadius.circular(10),
-                                    ),
-                                    child: const Text(
-                                      'CRÉATEUR',
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.bold,
-                                        color: Colors.white,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                                if (isCurrentUser) ...[
-                                  const SizedBox(width: 8),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFF3B82F6),
-                                      borderRadius: BorderRadius.circular(10),
-                                    ),
-                                    child: const Text(
-                                      'VOUS',
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.bold,
-                                        color: Colors.white,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                            Text(
-                              'Total: $currencySymbol${userTotal.toStringAsFixed(2)}',
-                              style: TextStyle(
-                                fontSize: 14,
-                                color: isCurrentUser 
-                                    ? const Color(0xFF34D399)
-                                    : const Color(0xFF9CA3AF),
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ],
+                        child: Text(
+                          userName,
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                            color: isCurrentUser 
+                                ? const Color(0xFF10B981)
+                                : (isWinner 
+                                    ? const Color(0xFF00FFAA)
+                                    : Colors.white),
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ),
                     ],
                   ),
-                  if (userMises.isNotEmpty) ...[
-                    const SizedBox(height: 12),
-                    const Divider(color: Color(0xFF4B5563)),
-                    const SizedBox(height: 8),
-                    ...userMises.entries.map((miseEntry) {
-                      final mise = miseEntry.key;
-                      final amount = miseEntry.value;
-                      final isWinningMise = selectedWinningMises.contains(mise) || 
-                          (betData!['winningMises'] as List?)?.contains(mise) == true;
-
-                      return Container(
-                        margin: const EdgeInsets.only(bottom: 4),
-                        padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
-                        decoration: BoxDecoration(
-                          color: isWinningMise 
-                              ? const Color(0xFF064E3B)
-                              : Colors.transparent,
-                          borderRadius: BorderRadius.circular(6),
-                          border: isWinningMise 
-                              ? Border.all(color: const Color(0xFF00FFAA), width: 1)
-                              : null,
-                        ),
-                        child: Row(
-                          children: [
-                            if (isWinningMise)
-                              const Icon(
-                                Icons.emoji_events,
-                                color: Color(0xFF00FFAA),
-                                size: 16,
-                              ),
-                            if (isWinningMise) const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                mise,
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  color: isWinningMise 
-                                      ? const Color(0xFF00FFAA)
-                                      : (isCurrentUser 
-                                          ? const Color(0xFF10B981)
-                                          : const Color(0xFFCBD5E1)),
-                                  fontWeight: isWinningMise ? FontWeight.bold : FontWeight.normal,
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
+                  
+                  // ✅ DEUXIÈME LIGNE: Badges avec espacement généreux
+                  const SizedBox(height: 8),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        if (isUserCreator) ...[
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF10B981),
+                              borderRadius: BorderRadius.circular(8),
                             ),
-                            Text(
-                              '$currencySymbol${amount.toStringAsFixed(2)}',
+                            child: const Text(
+                              'CRÉATEUR',
                               style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w600,
-                                color: isWinningMise 
-                                    ? const Color(0xFF00FFAA)
-                                    : (isCurrentUser 
-                                        ? const Color(0xFF10B981)
-                                        : Colors.white),
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.white,
                               ),
                             ),
-                          ],
+                          ),
+                          const SizedBox(width: 6),
+                        ],
+                        if (isCurrentUser) ...[
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF3B82F6),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: const Text(
+                              'VOUS',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                        ],
+                        if (isWinner) ...[
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF00FFAA),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: const Text(
+                              'GAGNANT',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                        ],
+                        if (isLoser) ...[
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: Colors.red,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: const Text(
+                              'PERDANT',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  
+                  // ✅ TROISIÈME LIGNE: Jetons misés
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Icon(Icons.monetization_on, color: Colors.amber, size: 16),
+                      const SizedBox(width: 6),
+                      Text(
+                        '$userTokenAmount jetons misés',
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: isCurrentUser 
+                              ? const Color(0xFF34D399)
+                              : const Color(0xFF9CA3AF),
+                          fontWeight: FontWeight.w500,
                         ),
-                      );
-                    }),
+                      ),
+                    ],
+                  ),
+                  
+                  // ✅ QUATRIÈME LIGNE: Choix de mise (si disponible)
+                  if (userSelectedMise != null) ...[
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        Icon(
+                          selectedWinningMises.contains(userSelectedMise) 
+                              ? Icons.emoji_events 
+                              : Icons.how_to_vote, 
+                          color: selectedWinningMises.contains(userSelectedMise)
+                              ? const Color(0xFF00FFAA)
+                              : const Color(0xFF3B82F6), 
+                          size: 16
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            'Choix: $userSelectedMise',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: selectedWinningMises.contains(userSelectedMise)
+                                  ? const Color(0xFF00FFAA)
+                                  : (isCurrentUser 
+                                      ? const Color(0xFF3B82F6)
+                                      : const Color(0xFF9CA3AF)),
+                              fontWeight: selectedWinningMises.contains(userSelectedMise) 
+                                  ? FontWeight.bold 
+                                  : FontWeight.w500,
+                            ),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
                   ],
                 ],
               ),
@@ -1365,8 +1470,7 @@ class _BetTrackingScreenState extends State<BetTrackingScreen> with SingleTicker
           Wrap(
             spacing: 8,
             runSpacing: 8,
-            children: availableMises.map((mise) {
-              final miseText = mise['text']?.toString() ?? '';
+            children: availableMises.map((miseText) { // ✅ CORRECTION: Utiliser directement availableMises
               final isSelected = selectedWinningMises.contains(miseText);
 
               return GestureDetector(

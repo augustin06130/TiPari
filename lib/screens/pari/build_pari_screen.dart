@@ -183,19 +183,39 @@ class _BuildPariScreenState extends State<BuildPariScreen> {
                             padding: const EdgeInsets.all(12),
                             margin: const EdgeInsets.only(bottom: 20),
                             decoration: BoxDecoration(
-                              color: Colors.blue.withOpacity(0.2),
+                              color: _tokenAmount <= _currentTokenBalance && _currentTokenBalance > 0
+                                  ? Colors.blue.withOpacity(0.2)
+                                  : Colors.orange.withOpacity(0.2),
                               borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: Colors.blue.withOpacity(0.5)),
+                              border: Border.all(
+                                color: _tokenAmount <= _currentTokenBalance && _currentTokenBalance > 0
+                                    ? Colors.blue.withOpacity(0.5)
+                                    : Colors.orange.withOpacity(0.5),
+                              ),
                             ),
                             child: Row(
                               children: [
-                                Icon(Icons.info_outline, color: Colors.blue, size: 20),
+                                Icon(
+                                  _tokenAmount <= _currentTokenBalance && _currentTokenBalance > 0
+                                      ? Icons.info_outline
+                                      : Icons.warning_outlined,
+                                  color: _tokenAmount <= _currentTokenBalance && _currentTokenBalance > 0
+                                      ? Colors.blue
+                                      : Colors.orange,
+                                  size: 20,
+                                ),
                                 const SizedBox(width: 12),
                                 Expanded(
                                   child: Text(
-                                    'Les jetons seront bloqués jusqu\'à la résolution du pari',
+                                    _currentTokenBalance == 0
+                                        ? 'Vous devez avoir des jetons pour créer un pari. Gagnez-en d\'abord !'
+                                        : (_tokenAmount > _currentTokenBalance
+                                            ? 'Solde insuffisant. Réduisez votre mise à $_currentTokenBalance jetons maximum.'
+                                            : 'Les $_tokenAmount jetons seront bloqués jusqu\'à la résolution du pari'),
                                     style: TextStyle(
-                                      color: Colors.blue,
+                                      color: _tokenAmount <= _currentTokenBalance && _currentTokenBalance > 0
+                                          ? Colors.blue
+                                          : Colors.orange,
                                       fontSize: 12,
                                     ),
                                   ),
@@ -218,7 +238,7 @@ class _BuildPariScreenState extends State<BuildPariScreen> {
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: _isLoading || _tokenAmount > _currentTokenBalance || _currentTokenBalance == 0
                                     ? Colors.grey 
-                                    : Color(0xFF48BB78),
+                                    : const Color(0xFF48BB78),
                                 foregroundColor: Colors.white,
                                 shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(12),
@@ -226,18 +246,18 @@ class _BuildPariScreenState extends State<BuildPariScreen> {
                                 elevation: 0,
                               ),
                               child: _isLoading 
-                                  ? CircularProgressIndicator(
+                                  ? const CircularProgressIndicator(
                                       valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
                                       strokeWidth: 2,
                                     )
                                   : Row(
                                       mainAxisAlignment: MainAxisAlignment.center,
                                       children: [
-                                        Icon(Icons.add_circle_outline),
+                                        const Icon(Icons.add_circle_outline),
                                         const SizedBox(width: 8),
                                         Text(
                                           'Créer le pari ($_tokenAmount jetons)',
-                                          style: TextStyle(
+                                          style: const TextStyle(
                                             fontSize: 16,
                                             fontWeight: FontWeight.w600,
                                           ),
@@ -246,7 +266,6 @@ class _BuildPariScreenState extends State<BuildPariScreen> {
                                     ),
                             ),
                           ),
-                          
                           SizedBox(height: 20),
                         ],
                       ),
@@ -517,70 +536,96 @@ class _BuildPariScreenState extends State<BuildPariScreen> {
     );
   }
 
-  void _createPari() async {
-    FocusScope.of(context).unfocus();
-    
-    setState(() {
-      _isLoading = true;
-    });
+void _createPari() async {
+  FocusScope.of(context).unfocus();
+  
+  setState(() {
+    _isLoading = true;
+  });
 
-    try {
-      // Vérifier une dernière fois le solde
-      if (_tokenAmount > _currentTokenBalance) {
-        throw Exception('Solde de jetons insuffisant');
-      }
+  try {
+    // Vérifications préalables renforcées
+    if (_tokenAmount <= 0) {
+      throw Exception('Le montant de la mise doit être supérieur à 0');
+    }
 
-      // Créer le pari avec les jetons
-      final betId = await _betService.createBetWithTokens(
-        nom: _nomController.text.trim(),
-        description: 'Pari créé avec ${_tokenAmount} jetons', // Description automatique
-        theme: 'Général', // Thème par défaut
-        tokenAmount: _tokenAmount,
+    // Vérifier le solde en temps réel avant création
+    final currentBalance = await _tokenService.getUserTokenBalance();
+    if (_tokenAmount > currentBalance) {
+      throw Exception('Solde de jetons insuffisant ($currentBalance/$_tokenAmount)');
+    }
+
+    if (currentBalance == 0) {
+      throw Exception('Vous devez avoir au moins 1 jeton pour créer un pari');
+    }
+
+    // Créer le pari avec les jetons en utilisant la méthode corrigée
+    final betId = await _betService.createBetWithTokens(
+      nom: _nomController.text.trim(),
+      description: 'Pari créé avec $_tokenAmount jetons',
+      theme: 'Général',
+      tokenAmount: _tokenAmount,
+    );
+
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Row(
+            children: [
+              const Icon(Icons.check_circle, color: Colors.white),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text('Pari créé avec $_tokenAmount jetons ! Code de jointure généré.'),
+              ),
+            ],
+          ),
+          backgroundColor: const Color(0xFF48BB78),
+          duration: const Duration(seconds: 3),
+        ),
       );
 
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Pari créé avec $_tokenAmount jetons !'),
-            backgroundColor: Color(0xFF48BB78),
-            duration: const Duration(seconds: 3),
+      Navigator.pushReplacementNamed(
+        context,
+        '/bet_summary',
+        arguments: {'betId': betId},
+      );
+    }
+  } catch (e) {
+    String errorMessage = 'Erreur lors de la création du pari';
+
+    if (e.toString().contains('Utilisateur non connecté')) {
+      errorMessage = 'Vous devez être connecté pour créer un pari';
+    } else if (e.toString().contains('Solde de jetons insuffisant')) {
+      errorMessage = 'Solde de jetons insuffisant pour créer ce pari';
+    } else if (e.toString().contains('au moins 1 jeton')) {
+      errorMessage = 'Vous devez avoir au moins 1 jeton pour créer un pari';
+    } else if (e.toString().contains('Firebase')) {
+      errorMessage = 'Erreur de connexion. Vérifiez votre internet.';
+    }
+
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Row(
+            children: [
+              const Icon(Icons.error_outline, color: Colors.white),
+              const SizedBox(width: 8),
+              Expanded(child: Text(errorMessage)),
+            ],
           ),
-        );
+          backgroundColor: Colors.red,
+          duration: const Duration(seconds: 4),
+        ),
+      );
+    }
 
-        Navigator.pushReplacementNamed(
-          context,
-          '/bet_summary',
-          arguments: {'betId': betId},
-        );
-      }
-    } catch (e) {
-      String errorMessage = 'Erreur lors de la création du pari';
-
-      if (e.toString().contains('Utilisateur non connecté')) {
-        errorMessage = 'Vous devez être connecté pour créer un pari';
-      } else if (e.toString().contains('Solde de jetons insuffisant')) {
-        errorMessage = 'Solde de jetons insuffisant pour créer ce pari';
-      } else if (e.toString().contains('Firebase')) {
-        errorMessage = 'Erreur de connexion. Vérifiez votre internet.';
-      }
-
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(errorMessage),
-            backgroundColor: Colors.red,
-            duration: const Duration(seconds: 4),
-          ),
-        );
-      }
-
-      print('Erreur lors de la création du pari: $e');
-    } finally {
-      if (mounted) {
-        setState(() {
-          _isLoading = false;
-        });
-      }
+    print('Erreur lors de la création du pari: $e');
+  } finally {
+    if (mounted) {
+      setState(() {
+        _isLoading = false;
+      });
     }
   }
+}
 }
