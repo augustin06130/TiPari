@@ -1561,9 +1561,6 @@ Widget _buildStatItem(String label, dynamic value, Color color) {
         size: 24,
       ),
     ),
-    confirmDismiss: (direction) async {
-      return await _showDeleteConfirmationDialog(betInfo['nom'] ?? 'ce pari');
-    },
     onDismissed: (direction) {
       _removeFromHistory(betId, betInfo);
     },
@@ -1788,42 +1785,6 @@ Widget _buildStatItem(String label, dynamic value, Color color) {
   );
 }
 
-  // Dialogue de confirmation de suppression
-  Future<bool> _showDeleteConfirmationDialog(String betName) async {
-    return await showDialog<bool>(
-      context: context,
-      builder: (BuildContext context) {
-        return AlertDialog(
-          backgroundColor: const Color(0xFF1F2937),
-          title: const Text(
-            'Retirer de l\'historique',
-            style: TextStyle(color: Colors.white),
-          ),
-          content: Text(
-            'Êtes-vous sûr de vouloir retirer "$betName" de votre historique ?\n\nCette action supprimera le pari definitivement.',
-            style: const TextStyle(color: Colors.white70),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text(
-                'Annuler',
-                style: TextStyle(color: Colors.white54),
-              ),
-            ),
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(true),
-              style: TextButton.styleFrom(
-                foregroundColor: Colors.red,
-              ),
-              child: const Text('Retirer'),
-            ),
-          ],
-        );
-      },
-    ) ?? false;
-  }
-
   // Dialogue d'options pour le pari
   void _showBetOptionsDialog(String betId, Map<String, dynamic> betInfo) {
     final status = betInfo['status'] ?? 'active';
@@ -1976,7 +1937,10 @@ Widget _buildStatItem(String label, dynamic value, Color color) {
                         subtitle: 'Retire uniquement de votre historique personnel',
                         onTap: () async {
                           Navigator.pop(context);
-                          final confirm = await _showDeleteConfirmationDialog(betInfo['nom'] ?? 'ce pari');
+                          final confirm = await _showUnifiedDeleteConfirmationDialog(
+                            betInfo['nom'] ?? 'ce pari', 
+                            status
+                          );        
                           if (confirm) {
                             _removeFromHistory(betId, betInfo);
                           }
@@ -2060,56 +2024,270 @@ Widget _buildStatItem(String label, dynamic value, Color color) {
     );
   }
   // Méthode pour retirer le pari de l'historique
-  Future<void> _removeFromHistory(String betId, Map<String, dynamic> betInfo) async {
-    try {
-      // Afficher un indicateur de chargement
-      setState(() {
-        isLoadingHistory = true;
-      });
-      
-      // Supprimer de l'historique Firebase via AuthService
-      await _authService.removeBetFromHistory(_currentUserId!, betId);
-      // await _authService.removeUserFromBet(_currentUserId!, betId);
-      
-      // Mettre à jour l'état local
-      setState(() {
-        userBetHistory.removeWhere((bet) => bet['betId'] == betId);
-        isLoadingHistory = false;
-      });
-      
-      // Afficher un message de confirmation
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('${betInfo['nom'] ?? 'Le pari'} a été retiré de votre historique'),
-            backgroundColor: const Color(0xFF10B981),
-            action: SnackBarAction(
-              label: 'ANNULER',
-              textColor: Colors.white,
-              onPressed: () async {
-                // Ré-ajouter le pari à l'historique
-                await _authService.addBetToHistory(_currentUserId!, betId, betInfo);
-                _loadSynchronizedHistory(_currentUserId!); // Recharger l'historique
-              },
+Future<void> _removeFromHistory(String betId, Map<String, dynamic> betInfo) async {
+  try {
+    final status = betInfo['status'] ?? 'unknown';
+    
+    // ✅ CORRECTION: Une seule fenêtre de dialogue pour tous les cas
+    final shouldDelete = await _showUnifiedDeleteConfirmationDialog(betInfo['nom'] ?? 'ce pari', status);
+    if (!shouldDelete) return; // L'utilisateur a annulé
+    
+    // Afficher un indicateur de chargement
+    setState(() {
+      isLoadingHistory = true;
+    });
+    
+    // ✅ Rembourser les jetons si le pari n'est pas terminé/annulé
+    if (status == 'active' || status == 'ongoing') {
+      try {
+        print('🔄 Remboursement des jetons pour le pari supprimé: $betId');
+        
+        await _betService.refundAllParticipantsTokens(
+          betId, 
+          'Remboursement pari supprimé: ${betInfo['nom'] ?? 'Pari supprimé'}'
+        );
+        
+        await _betService.updateBet(betId, {
+          'status': 'cancelled',
+          'cancelledAt': FieldValue.serverTimestamp(),
+          'cancelledBy': _currentUserId,
+          'cancelReason': 'Supprimé par un participant avec remboursement automatique',
+          'tokensRefunded': true,
+        });
+        
+        print('✅ Jetons remboursés avec succès');
+        
+      } catch (refundError) {
+        print('❌ Erreur lors du remboursement: $refundError');
+        
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Erreur de remboursement: $refundError'),
+              backgroundColor: Colors.orange,
+              duration: const Duration(seconds: 5),
             ),
-          ),
-        );
-      }
-    } catch (e) {
-      setState(() {
-        isLoadingHistory = false;
-      });
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Erreur lors de la suppression: $e'),
-            backgroundColor: Colors.red,
-          ),
-        );
+          );
+        }
       }
     }
+    
+    // Supprimer de l'historique Firebase
+    await _authService.removeBetFromHistory(_currentUserId!, betId);
+    
+    // Mettre à jour l'état local
+    setState(() {
+      userBetHistory.removeWhere((bet) => bet['betId'] == betId);
+      isLoadingHistory = false;
+    });
+    
+    // Message de confirmation unifié
+    if (mounted) {
+      final message = (status == 'active' || status == 'ongoing') 
+          ? 'Pari supprimé et jetons remboursés automatiquement'
+          : '${betInfo['nom'] ?? 'Le pari'} a été retiré de votre historique';
+          
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Row(
+            children: [
+              Icon(
+                (status == 'active' || status == 'ongoing') 
+                    ? Icons.monetization_on 
+                    : Icons.check_circle,
+                color: (status == 'active' || status == 'ongoing') 
+                    ? Colors.amber 
+                    : Colors.white,
+                size: 20,
+              ),
+              const SizedBox(width: 8),
+              Expanded(child: Text(message)),
+            ],
+          ),
+          backgroundColor: const Color(0xFF10B981),
+          duration: const Duration(seconds: 4),
+          action: (status != 'active' && status != 'ongoing') ? SnackBarAction(
+            label: 'ANNULER',
+            textColor: Colors.white,
+            onPressed: () async {
+              await _authService.addBetToHistory(_currentUserId!, betId, betInfo);
+              _loadSynchronizedHistory(_currentUserId!);
+            },
+          ) : null,
+        ),
+      );
+    }
+    
+  } catch (e) {
+    setState(() {
+      isLoadingHistory = false;
+    });
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Erreur lors de la suppression: $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
   }
+}
 
+Future<bool> _showUnifiedDeleteConfirmationDialog(String betName, String status) async {
+  final isActiveOrOngoing = (status == 'active' || status == 'ongoing');
+  
+  return await showDialog<bool>(
+    context: context,
+    builder: (BuildContext context) {
+      return AlertDialog(
+        backgroundColor: const Color(0xFF1F2937),
+        title: Row(
+          children: [
+            Icon(
+              isActiveOrOngoing ? Icons.warning : Icons.info_outline,
+              color: isActiveOrOngoing ? Colors.orange : const Color(0xFF10B981),
+              size: 24,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                isActiveOrOngoing 
+                    ? 'Supprimer le pari ${status == 'active' ? 'actif' : 'en cours'}'
+                    : 'Retirer de l\'historique',
+                style: const TextStyle(color: Colors.white),
+              ),
+            ),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Êtes-vous sûr de vouloir ${isActiveOrOngoing ? 'supprimer' : 'retirer'} "$betName" ${isActiveOrOngoing ? '' : 'de votre historique'} ?',
+              style: const TextStyle(color: Colors.white70, fontSize: 16),
+            ),
+            
+            const SizedBox(height: 16),
+            
+            // Section conditionnelle selon le statut
+            if (isActiveOrOngoing) ...[
+              // Avertissement remboursement pour paris actifs/en cours
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.orange.withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: Colors.orange.withOpacity(0.3)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(Icons.monetization_on, color: Colors.amber, size: 20),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Remboursement automatique',
+                            style: const TextStyle(
+                              color: Colors.orange,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 14,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Tous les jetons misés seront automatiquement remboursés à chaque participant.',
+                      style: const TextStyle(
+                        color: Colors.orange,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              
+              const SizedBox(height: 12),
+              
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.red.withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: Colors.red.withOpacity(0.3)),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.delete_forever, color: Colors.red, size: 20),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Cette action est irréversible. Le pari sera définitivement supprimé.',
+                        style: const TextStyle(
+                          color: Colors.red,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ] else ...[
+              // Information pour paris terminés
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF374151),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.info_outline, color: const Color(0xFF10B981), size: 20),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Ce pari est terminé. Aucun remboursement ne sera effectué.',
+                        style: const TextStyle(
+                          color: Color(0xFF10B981),
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text(
+              'Annuler',
+              style: TextStyle(color: Colors.white54),
+            ),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: isActiveOrOngoing ? Colors.orange : Colors.red,
+              foregroundColor: Colors.white,
+            ),
+            child: Text(
+              isActiveOrOngoing 
+                  ? 'Supprimer et rembourser'
+                  : 'Retirer',
+            ),
+          ),
+        ],
+      );
+    },
+  ) ?? false;
+}
   // Afficher l'historique complet
   void _showFullHistory(List<Map<String, dynamic>> historyBets) {
     Navigator.push(

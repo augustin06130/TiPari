@@ -6,7 +6,7 @@ class TokenService {
   final FirebaseAuth _auth = FirebaseAuth.instance;
 
   // Valeurs par défaut
-  static const int DEFAULT_TOKENS = 50; // Jetons de départ
+  static const int DEFAULT_TOKENS = 5000; // Jetons de départ
   static const int AD_REWARD_TOKENS = 10; // Jetons par pub regardée
   static const int DAILY_LOGIN_TOKENS = 2; // Bonus quotidien
   static const int MAX_ADS_PER_DAY = 1000; // Limite d'annonces par jour
